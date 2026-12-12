@@ -21,5 +21,15 @@ object DashboardPresets {
         DashboardPreset("Neon skyline wave", "#12132C", "#302B57", "#83DFFF", "wave"),
         DashboardPreset("Solar gold wave", "#211B0B", "#4C3E1C", "#FFE29A", "wave")
     )
-    val all = classic + extraWaves
+    val textures = listOf(
+        DashboardPreset("Carbon ice", "#0C1118", "#1E2936", "#80DFFF", "carbon"),
+        DashboardPreset("Candy crimson carbon", "#5E0303", "#280C10", "#FFB2BA", "carbon"),
+        DashboardPreset("Brushed titanium", "#111820", "#293443", "#DCEBFF", "brushed"),
+        DashboardPreset("Brushed copper", "#24150F", "#493025", "#FFC18A", "brushed"),
+        DashboardPreset("Night grid mint", "#081821", "#153743", "#83FFD4", "grid"),
+        DashboardPreset("Night grid violet", "#190E26", "#382047", "#D8B4FF", "grid"),
+        DashboardPreset("Wine-cut prism", "#150D15", "#2B1627", "#F4B4CD", "prism"),
+        DashboardPreset("Glacier prism", "#111C27", "#263D50", "#B5E4FF", "prism")
+    )
+    val all = classic + extraWaves + textures
 }

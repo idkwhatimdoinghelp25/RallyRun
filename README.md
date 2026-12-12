@@ -1,7 +1,7 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.12 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.13 debug installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
@@ -26,6 +26,34 @@ because an update fails: preserve its notes/settings and check compatibility fir
 Subsequent Next builds must retain the `.next` application ID and repository key.
 CI also compares against debug7–13, the main v0.10.0 build (debug14), and debug15 and refuses to publish a known-incompatible Next
 update. Version 0.12 is intended to update those versions, preserving preferences and music folders.
+
+## Version 0.13 debug: explicit hex formats and non-wave textures
+- Debug branch only (`aria/map-first`); main and its v0.12.0 release stay unchanged.
+  The iOS plan is parked; this change adds no iOS or web application.
+- Custom colour input now defaults to six-digit RGB or eight-digit **RRGGBBAA**.
+  Choose **AARRGGBB / Android alpha first** explicitly for Android-style input.
+  Eight-digit order cannot be guessed reliably: `#FF0000AA` is red in RGBA,
+  but blue in ARGB. The selected interpretation is shown live before Apply.
+  The saved preference is always six-digit opaque RGB; alpha is reported and
+  discarded, not blended. Existing saved RGB preferences keep their values.
+- `#150D15AA` → `#150D15` (near-black purple); `#5E0303AA` → `#5E0303`
+  (deep red); `#FF0000AA` → `#FF0000` (red). `#692500` remains brown-orange.
+  Game/paint names don't change a hex value, and flat RGB doesn't reproduce a
+  glossy, metallic or colour-shifting material. Seven-digit A/F suffixes aren't
+  supported. An eight-digit suffix is interpreted only in the selected format.
+- Four new **static renderer styles**, not just more wave colours: **Carbon**
+  crossing fibres, **Brushed** metal-style lines/sheens, **Grid** instrument
+  lines, and **Prism** straight-edged facets. Eight presets: Carbon ice,
+  Candy crimson carbon, Brushed titanium, Brushed copper, Night grid mint,
+  Night grid violet, Wine-cut prism and Glacier prism. Settings → Appearance →
+  Dashboard style → Textures & geometry. Each style also takes custom colours.
+- All 12 old presets remain, for 20 total. No new permissions, animation,
+  assets, remote dependencies or data migrations. Decoration uses bounded
+  low-opacity geometry behind content; custom combinations still need checking
+  for legibility. Automated palette checks aren't accessibility certification
+  or on-device rendering tests.
+- Same Next package/test signing key and increasing version code; CI includes
+  a direct upgrade comparison against the main v0.12 build (debug17).
 
 ## Version 0.12: eight more wave moods
 - Adds **Ocean glass**, **Northern lights**, **Amethyst drift**, **Ember glow**,

@@ -65,6 +65,63 @@ class Appearance(private val context: Context) {
                 paint.shader = LinearGradient(0f, 0f, rect.width(), rect.height(), base, end, Shader.TileMode.CLAMP)
                 canvas.drawRect(rect, paint)
                 paint.shader = null
+                // Bounded, static geometry only: no timers, bitmaps or per-pixel textures.
+                // Low-alpha decoration is behind content; these aren't paint-material simulations.
+                fun tint(alpha: Int) = Color.argb(alpha,Color.red(highlight),Color.green(highlight),Color.blue(highlight))
+                val w=rect.width();val h=rect.height()
+                if (w>0f && h>0f) when (skin) {
+                    "carbon" -> {
+                        val step=(14f*context.resources.displayMetrics.density).coerceAtLeast(maxOf(w,h)/48f)
+                        paint.strokeWidth=step*0.38f
+                        // Crossing diagonal fibres with alternating light/dark strokes.
+                        for (i in -48..48) {
+                            val x=rect.left+i*step
+                            paint.color=if (i%2==0) Color.argb(18,255,255,255) else Color.argb(24,0,0,0)
+                            canvas.drawLine(x,rect.top,x+h,rect.bottom,paint)
+                            paint.color=if (i%2==0) Color.argb(20,0,0,0) else Color.argb(9,255,255,255)
+                            canvas.drawLine(x,rect.top,x-h,rect.bottom,paint)
+                        }
+                    }
+                    "brushed" -> {
+                        paint.strokeWidth=context.resources.displayMetrics.density*0.65f
+                        for (i in 0..48) {
+                            paint.color=if (i%3==0) Color.argb(12,255,255,255) else Color.argb(16,0,0,0)
+                            val y=rect.top+h*i/48f
+                            canvas.drawLine(rect.left,y,rect.right,y,paint)
+                        }
+                        paint.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
+                            intArrayOf(Color.TRANSPARENT,Color.TRANSPARENT,Color.argb(10,255,255,255),Color.TRANSPARENT,Color.TRANSPARENT),
+                            floatArrayOf(0f,0.3f,0.48f,0.64f,1f),Shader.TileMode.CLAMP)
+                        paint.color=Color.WHITE
+                        canvas.drawRect(rect,paint);paint.shader=null
+                    }
+                    "grid" -> {
+                        val step=(24f*context.resources.displayMetrics.density).coerceAtLeast(maxOf(w,h)/32f)
+                        paint.strokeWidth=context.resources.displayMetrics.density*0.65f
+                        for (i in 0..32) {
+                            paint.color=tint(if (i%4==0) 18 else 8)
+                            val x=rect.left+i*step;val y=rect.top+i*step
+                            if (x<=rect.right) canvas.drawLine(x,rect.top,x,rect.bottom,paint)
+                            if (y<=rect.bottom) canvas.drawLine(rect.left,y,rect.right,y,paint)
+                        }
+                    }
+                    "prism" -> {
+                        // Straight-edged facets, not another wave palette.
+                        val facets=listOf(
+                            floatArrayOf(0f,0f,0.68f,0f,0.26f,0.62f),
+                            floatArrayOf(0.68f,0f,1f,0f,1f,0.76f),
+                            floatArrayOf(0.26f,0.62f,1f,0.76f,0.56f,1f),
+                            floatArrayOf(0f,0.34f,0.26f,0.62f,0f,1f))
+                        facets.forEachIndexed { i,points ->
+                            val facet=Path().apply {
+                                moveTo(rect.left+w*points[0],rect.top+h*points[1])
+                                lineTo(rect.left+w*points[2],rect.top+h*points[3])
+                                lineTo(rect.left+w*points[4],rect.top+h*points[5]);close()
+                            }
+                            paint.color=tint(6+i*3);canvas.drawPath(facet,paint)
+                        }
+                    }
+                }
                 if (wave) {
                     for (i in 0..3) {
                         val y = rect.height() * (0.36f + i * 0.09f)

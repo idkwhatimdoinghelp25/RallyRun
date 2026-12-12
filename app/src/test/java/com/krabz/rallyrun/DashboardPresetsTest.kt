@@ -21,31 +21,41 @@ class DashboardPresetsTest {
         ),DashboardPresets.classic)
     }
     @Test fun addsEightStaticWaveChoicesWithoutReplacingOldOnes() {
-        assertEquals(8,DashboardPresets.extraWaves.size);assertEquals(12,DashboardPresets.all.size)
+        assertEquals(8,DashboardPresets.extraWaves.size);assertEquals(20,DashboardPresets.all.size)
         assertTrue(DashboardPresets.extraWaves.all { it.skin=="wave" })
     }
     @Test fun namesAndPalettesAreDistinct() {
-        assertEquals(12,DashboardPresets.all.map { it.title }.distinct().size)
-        assertEquals(12,DashboardPresets.all.map { listOf(it.primary,it.secondary,it.accent) }.distinct().size)
+        assertEquals(20,DashboardPresets.all.map { it.title }.distinct().size)
+        assertEquals(20,DashboardPresets.all.map { listOf(it.primary,it.secondary,it.accent) }.distinct().size)
     }
     @Test fun paletteColoursAreOpaqueRgbHexNotExternalAssets() {
         val hex=Regex("#[0-9a-fA-F]{6}")
         for (p in DashboardPresets.all) assertTrue(listOf(p.primary,p.secondary,p.accent).all { hex.matches(it) })
     }
     @Test fun newPalettesKeepMainTextReadableAtBothGradientEndpoints() {
-        for (p in DashboardPresets.extraWaves) for (base in listOf(p.primary,p.secondary))
+        for (p in DashboardPresets.extraWaves+DashboardPresets.textures) for (base in listOf(p.primary,p.secondary))
             assertTrue("${p.title} / $base",contrast(rgb("#eff4fa"),rgb(base))>=4.5)
     }
     @Test fun newPalettesKeepMutedTextReadableOnFlatPanelBackgrounds() {
-        for (p in DashboardPresets.extraWaves) {
+        for (p in DashboardPresets.extraWaves+DashboardPresets.textures) {
             val surface=rgb(p.primary).map { (it*0.955+255*0.045).toInt().toDouble() }
             assertTrue(p.title,contrast(rgb("#aab8c7"),surface)>=4.5)
         }
     }
     @Test fun newAccentButtonsWorkWithExistingDarkButtonTextRule() {
-        for (p in DashboardPresets.extraWaves) {
+        for (p in DashboardPresets.extraWaves+DashboardPresets.textures) {
             val c=rgb(p.accent);val brightness=c[0]*0.299+c[1]*0.587+c[2]*0.114
             assertTrue(brightness>150);assertTrue(p.title,contrast(c,rgb("#0e1218"))>=4.5)
         }
+    }
+    @Test fun newTexturesCoverFourNonWaveStyles() {
+        assertEquals(8,DashboardPresets.textures.size)
+        assertEquals(setOf("carbon","brushed","grid","prism"),DashboardPresets.textures.map { it.skin }.toSet())
+        assertTrue(DashboardPresets.textures.groupBy { it.skin }.values.all { it.size==2 })
+    }
+    @Test fun existingWavePalettesHaveNotBeenReplacedByTextures() {
+        assertEquals(10,DashboardPresets.all.count { it.skin=="wave" })
+        assertTrue(DashboardPresets.textures.none { it.skin=="wave" })
+        assertEquals(DashboardPresets.classic+DashboardPresets.extraWaves+DashboardPresets.textures,DashboardPresets.all)
     }
 }
