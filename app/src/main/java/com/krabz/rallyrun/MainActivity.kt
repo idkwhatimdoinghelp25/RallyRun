@@ -65,6 +65,9 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var followButton: Button
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    private val musicWorker = Executors.newSingleThreadExecutor()
+    private var musicScanStatus = "Folders are scanned once; use Rescan after adding songs."
+    private var scanningMusic = false
     private val preferences by lazy { getSharedPreferences("rallyrun", MODE_PRIVATE) }
     private val locations by lazy { getSystemService(LOCATION_SERVICE) as LocationManager }
     private var start: LatLng? = null
@@ -557,7 +560,7 @@ class MainActivity : Activity(), LocationListener {
                     player.addListener(musicListener)
                     if (player.mediaItemCount == 0) {
                         val saved = JSONArray(preferences.getString("music_queue", "[]") ?: "[]")
-                        val items = (0 until saved.length().coerceAtMost(1000)).mapNotNull { index ->
+                        val items = (0 until saved.length().coerceAtMost(MusicLibrary.MAX_TRACKS)).mapNotNull { index ->
                             val entry = saved.getJSONObject(index)
                             val uri = Uri.parse(entry.getString("uri"))
                             if (uri.scheme != "content") null else MediaItem.Builder().setMediaId(uri.toString()).setUri(uri)
@@ -592,7 +595,64 @@ class MainActivity : Activity(), LocationListener {
             return
         }
         musicScreen?.dismiss()
-        musicScreen = MusicScreen(this, player) { chooseMusic() }.also { it.show() }
+        musicScreen = MusicScreen(this, player, ::chooseMusic, ::chooseMusicFolder, ::rescanMusic,
+            { musicScanStatus }).also { it.show() }
+    }
+    private fun chooseMusicFolder() {
+        if (scanningMusic) { Toast.makeText(this, "Let this scan finish first.", Toast.LENGTH_SHORT).show(); return }
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            }, 51)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "No folder picker is available on this device.", Toast.LENGTH_LONG).show()
+        }
+    }
+    private fun rescanMusic() {
+        val roots = preferences.getStringSet("music_folders", emptySet()).orEmpty().map { Uri.parse(it) }
+        if (roots.isEmpty()) chooseMusicFolder() else scanMusicFolders(roots)
+    }
+    private fun scanMusicFolders(roots: List<Uri>) {
+        if (scanningMusic) return
+        scanningMusic = true
+        musicScanStatus = "Scanning ${roots.size} folder(s), including subfolders…"
+        musicWorker.execute {
+            try {
+                val result = MusicLibrary.scan(contentResolver, roots) { Thread.currentThread().isInterrupted }
+                main.post {
+                    if (!isDestroyed) {
+                        val count = appendMusic(result.tracks)
+                        musicScanStatus = "$count new tracks · ${result.tracks.size} audio files found" +
+                            (if (result.unreadableFolders > 0) " · ${result.unreadableFolders} folders unreadable; grant them again" else "") +
+                            (if (result.limited) " · scan limit reached" else "")
+                        Toast.makeText(this, musicScanStatus, Toast.LENGTH_LONG).show()
+                    }
+                    scanningMusic = false
+                }
+            } catch (_: Exception) {
+                main.post { scanningMusic = false; musicScanStatus = "Couldn't scan this folder. Select it again to renew access." }
+            }
+        }
+    }
+    private fun appendMusic(tracks: List<LocalTrack>): Int {
+        val player = music ?: run { musicScanStatus = "Open Music and tap Rescan to load these folders."; return 0 }
+        val existing = (0 until player.mediaItemCount).map {
+            MusicLibrary.key(Uri.parse(player.getMediaItemAt(it).mediaId))
+        }.toMutableSet()
+        val items = tracks.filter { existing.size < MusicLibrary.MAX_TRACKS && existing.add(MusicLibrary.key(it.uri)) }.map { track ->
+            MediaItem.Builder().setMediaId(track.uri.toString()).setUri(track.uri)
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).build()).build()
+        }
+        if (items.isNotEmpty()) player.addMediaItems(items)
+        val saved = JSONArray()
+        for (index in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(index)
+            saved.put(JSONObject().put("uri", item.mediaId).put("title", item.mediaMetadata.title?.toString() ?: "Local track"))
+        }
+        preferences.edit().putString("music_queue", saved.toString()).apply()
+        refreshMusic()
+        return items.size
     }
     private fun chooseMusic() {
         try {
@@ -609,15 +669,28 @@ class MainActivity : Activity(), LocationListener {
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 50 || resultCode != RESULT_OK || data == null) return
-        val player = music ?: return
+        if (resultCode != RESULT_OK || data == null) return
+        if (requestCode == 51) {
+            val uri = data.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val folders = preferences.getStringSet("music_folders", emptySet()).orEmpty().toMutableSet()
+                folders.add(uri.toString())
+                preferences.edit().putStringSet("music_folders", folders).apply()
+                scanMusicFolders(listOf(uri))
+            } catch (_: SecurityException) {
+                musicScanStatus = "Folder access wasn't granted. Please select the folder again."
+                Toast.makeText(this, musicScanStatus, Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (requestCode != 50) return
         val clip = data.clipData
         val uris = if (clip != null) (0 until clip.itemCount.coerceAtMost(1000)).map { clip.getItemAt(it).uri }
             else listOfNotNull(data.data)
-        val existing = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toMutableSet()
-        val items = mutableListOf<MediaItem>()
+        val tracks = mutableListOf<LocalTrack>()
         for (uri in uris) {
-            if (uri.scheme != "content" || uri.toString() in existing || existing.size >= 1000) continue
+            if (uri.scheme != "content") continue
             try {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: SecurityException) { /* Some providers grant session-only access. */ }
@@ -626,19 +699,10 @@ class MainActivity : Activity(), LocationListener {
                     if (cursor.moveToFirst()) cursor.getString(0) else null
                 } ?: "Local track"
             } catch (_: Exception) { "Local track" }
-            items.add(MediaItem.Builder().setMediaId(uri.toString()).setUri(uri)
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(title.take(250)).build()).build())
-            existing.add(uri.toString())
+            tracks.add(LocalTrack(uri, title.take(250)))
         }
-        player.addMediaItems(items)
-        val saved = JSONArray()
-        for (index in 0 until player.mediaItemCount) {
-            val item = player.getMediaItemAt(index)
-            saved.put(JSONObject().put("uri", item.mediaId).put("title", item.mediaMetadata.title?.toString() ?: "Local track"))
-        }
-        preferences.edit().putString("music_queue", saved.toString()).apply()
-        refreshMusic()
-        Toast.makeText(this, "${items.size} tracks added. Press Play when ready.", Toast.LENGTH_SHORT).show()
+        val count = appendMusic(tracks)
+        Toast.makeText(this, "$count tracks added. Press Play when ready.", Toast.LENGTH_SHORT).show()
     }
 
     private fun hasLocationPermission() =
@@ -846,6 +910,7 @@ class MainActivity : Activity(), LocationListener {
         musicFuture?.let { MediaController.releaseFuture(it) }
         music = null
         worker.shutdownNow()
+        musicWorker.shutdownNow()
         mapView.onDestroy()
         super.onDestroy()
     }

@@ -148,7 +148,7 @@ class ReplayScreen(
         window?.setGravity(Gravity.BOTTOM)
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         if (prefs.getBoolean("replay_voice", false)) {
-            speech = TextToSpeech(host) { result ->
+            speech = TextToSpeech(host, { result ->
                 speechReady = result == TextToSpeech.SUCCESS
                 if (speechReady) {
                     speech?.setAudioAttributes(speechAttributes)
@@ -158,10 +158,9 @@ class ReplayScreen(
                         @Deprecated("Deprecated Android API")
                         override fun onError(id: String?) { handler.post { releaseFocus() } }
                     })
-                    val language = speech?.setLanguage(Locale.getDefault())
-                    speechReady = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED
+                    speechReady = speech?.let { VoiceOptions.apply(it, host) } ?: false
                 }
-            }
+            }, prefs.getString("voice_engine", null))
         }
         update()
     }
@@ -171,6 +170,7 @@ class ReplayScreen(
         progress.progress = if (path.length <= 0) 0 else (1000 * metres / path.length).toInt()
         val nextIndex = cues.indexOfFirst { it.distance > metres }
         val next = cues.getOrNull(nextIndex)
+        val phrase = next?.let { CueLanguage.phrase(it, prefs.getString("cue_style", "rally") == "rally", cues.getOrNull(nextIndex+1)) }
         val imperial = prefs.getBoolean("imperial", false)
         fun distance(value: Double) = if (imperial)
             String.format(Locale.getDefault(), "%.1f mi", value / 1609.344)
@@ -184,11 +184,11 @@ class ReplayScreen(
             metres >= path.length -> "Replay complete"
             next == null -> "Continue to destination"
             ahead > 800 -> "Road continues · next cue in $aheadLabel"
-            else -> "${next.message} · $aheadLabel"
+            else -> "$phrase · $aheadLabel"
         }
         if (playing && next != null && ahead < 180 && nextIndex != spokenCue && speechReady && requestFocus()) {
             spokenCue = nextIndex
-            val result = speech?.speak(next.message, TextToSpeech.QUEUE_FLUSH, null, "replay-$nextIndex")
+            val result = speech?.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "replay-$nextIndex")
             if (result != TextToSpeech.SUCCESS) releaseFocus()
         }
     }

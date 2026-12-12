@@ -19,6 +19,7 @@ class SettingsScreen(
     private val prefs = host.getSharedPreferences("rallyrun", Activity.MODE_PRIVATE)
     private val look get() = Appearance(host)
     private var scroll: ScrollView? = null
+    private var detailDialog: Dialog? = null
     private fun dp(n: Int) = (host.resources.displayMetrics.density * n).toInt()
     private fun shape(colour: Int, selected: Boolean = false) = GradientDrawable().apply {
         setColor(colour)
@@ -159,13 +160,13 @@ class SettingsScreen(
         preset("Red dirt two-tone", "#261917", "#613729", "#ffca28", "two")
         fun custom(title: String, key: String, current: Int) {
             action(title, "Colour board · RGB sliders · exact hex code") {
-                ColourEditor(host, title, current) { value ->
+                detailDialog = ColourEditor(host, title, current) { value ->
                     val editor = prefs.edit().putString(key, value)
                     if (key == "primary" || key == "secondary") {
                         if (prefs.getString("skin", "solid") == "solid") editor.putString("skin", "two")
                     }
                     editor.apply(); onChanged(); render()
-                }.show()
+                }.also { it.show() }
             }
         }
         custom("Primary dashboard colour", "primary", look.background)
@@ -205,10 +206,15 @@ class SettingsScreen(
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("replay_voice", checked).apply() }
         }
         content.addView(voice)
+        action("Co-driver voice", "Choose installed voices, preview, adjust speech rate and pitch.") {
+            detailDialog = VoiceScreen(host).also { it.show() }
+        }
+        section("Callout language", "Rally-style wording: Easy left, into right bend. No invented 1–6 grades, hazards or speed advice.")
+        choices("cue_style", "rally", listOf("Plain" to "plain", "Rally" to "rally"))
         section("Start location", "Your current location is used by default.")
         action("Use my location", "Request permission or return to your GPS start.") { dismiss(); onGpsStart() }
         action("Set a manual start", "Use the centre of the map instead of GPS.") { dismiss(); onManualStart() }
-        content.addView(text("RallyRun Next · 0.4\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
+        content.addView(text("RallyRun Next · 0.5\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
             setPadding(0, dp(24), 0, dp(10))
         })
         scroll = ScrollView(host).apply { addView(content); isFillViewport = true }
@@ -218,4 +224,5 @@ class SettingsScreen(
         root.requestApplyInsets()
         scroll?.post { scroll?.scrollTo(0, y) }
     }
+    override fun dismiss() { detailDialog?.dismiss(); detailDialog = null; super.dismiss() }
 }

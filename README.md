@@ -1,7 +1,7 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.4 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.5 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
@@ -22,6 +22,8 @@ Each build includes a `build-compatibility.txt` comparison with debug4/debug5
 while their artifacts remain available. Do not uninstall an existing app just
 because an update fails: preserve its notes/settings and check compatibility first.
 Subsequent Next builds must retain the `.next` application ID and repository key.
+CI also compares against debug7 and refuses to publish a known-incompatible Next
+update. Version 0.5 is intended to update debug7, preserving its local preferences.
 
 ## What works in this milestone
 - Full-screen MapLibre map with charcoal floating panels, lime controls, purple
@@ -47,6 +49,18 @@ Subsequent Next builds must retain the `.next` application ID and repository key
   controls. Only selected file URIs/titles are saved locally; no library-wide storage
   permission or audio upload. The queue is restored without auto-playing on launch.
   Moved/deleted files or providers without persistent access may need reselecting.
+- Add folder uses Android's folder picker and scans that folder and all subfolders
+  on a separate worker. Add each music folder once; tree grants and the library are
+  remembered. Rescan adds newly found tracks without deleting existing entries or
+  interrupting current playback. Overlapping folder grants deduplicate by document
+  identity when the provider exposes stable IDs. Limits: 10,000 tracks, 5,000 folders,
+  100,000 examined entries per scan. Only granted folders are accessed. Android 11+
+  may prohibit storage roots/Downloads; choose the actual music subfolder instead.
+  Media codecs depend on the device. Removed files remain in the queue and may need
+  to be skipped; this release does not provide library cleanup.
+- Music shuffle/loop controls and reserved Android notification previous/next slots.
+  Android enables these actions only when the queue/repeat mode permits skipping;
+  a one-song, non-looping queue has no next song. OEM compact layouts can differ.
 - Route replay after a successful preview: play/pause, seek, 1×/5×/20× virtual playback,
   moving simulated marker, multi-scale gentle/broad bend cues, selectable Balanced/
   Detailed sensitivity, and routing-engine maneuver instructions. Roundabout exit
@@ -56,6 +70,15 @@ Subsequent Next builds must retain the `.next` application ID and repository key
   uses the device's installed TTS engine (availability/network use vary by engine).
   Speech requests transient audio focus so music can duck during instructions.
   Replay closes when the app is backgrounded and does not create GPS trip recordings.
+- Co-driver voice selection from the installed Android TTS engine, preview, speech
+  rate and pitch; Android voice settings link for installing/enabling more voices.
+  Online/offline labels are supplied by the engine. There is no voice cloning,
+  recording or bundled paid/cloud speech provider.
+- Plain/Rally wording, default Rally: 'Easy left', 'Junction, turn right', and 'into'
+  for nearby opposite bends. This is wording, not validated 1–6 pace-note grading.
+- Supplied `download (1).jpg` is used for launcher artwork, padded to fit Android
+  icon masks. `download (2).jpg` is a static, skippable 1.2-second launch image.
+  Android 12+ may first show its system-managed app-icon splash. Video is deferred.
 
 **Not yet implemented:** live turn-by-turn navigation, live corner callouts, rerouting,
 offline regions, background tracking, accounts/private crews, cloud sync or track
@@ -83,8 +106,9 @@ lets us inspect and test geometry before implementing any live guidance.
 10. Preview a route through a known roundabout and verify the exit count against the map;
     unknown exit metadata must say unavailable, not invent a count.
 
-The supplied landscape car artwork is not bundled yet: the original image file
-is needed in the repository before implementing a faithful splash/icon treatment.
+Artwork originals are retained in `app/src/main/res/drawable-nodpi/brand_*.jpg`.
+Future animated splash work can replace the static placeholder without changing
+the application ID or music/appearance preferences.
 
 ## Network and privacy
 Internet is currently required. Map style/tiles use OpenFreeMap
