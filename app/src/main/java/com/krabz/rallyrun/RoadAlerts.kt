@@ -22,9 +22,9 @@ object RoadAlerts {
         alerts.forEach { a -> put(JSONObject().put("id",a.id).put("lat",a.latitude).put("lon",a.longitude)
             .put("label",a.label).put("kind",a.kind).put("created",a.createdAt).put("expires",a.expiresAt).put("source",a.source)) }
     }.toString()
-    fun decode(text: String): List<RoadAlert> {
+    fun decode(text: String, limit: Int = LIMIT): List<RoadAlert> {
         val array = JSONArray(text)
-        return (0 until minOf(array.length(),LIMIT)).mapNotNull { i ->
+        return (0 until minOf(array.length(),limit)).mapNotNull { i ->
             val a = array.optJSONObject(i) ?: return@mapNotNull null
             val lat = a.optDouble("lat",Double.NaN); val lon = a.optDouble("lon",Double.NaN)
             if (!validPoint(lat,lon) || a.optString("id").isBlank()) return@mapNotNull null

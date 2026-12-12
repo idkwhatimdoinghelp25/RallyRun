@@ -69,6 +69,11 @@ class MainActivity : Activity(), LocationListener {
     private val roadWorker = Executors.newSingleThreadExecutor()
     private var roadScreen: RoadAlertsScreen? = null
     private var roadPoints = listOf<RoadAlert>()
+    private var cameraSnapshot: CameraSnapshot? = null
+    private var cameraStatus = "No Australian OSM snapshot downloaded."
+    private var fetchingCameras = false
+    private var cameraDownloadDialog: AlertDialog? = null
+    private lateinit var cameraCredit: TextView
     private var nextRoadExpiry = Long.MAX_VALUE
     private lateinit var roadBanner: TextView
     private var roadFix: Location? = null
@@ -194,6 +199,16 @@ class MainActivity : Activity(), LocationListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         roadPoints = RoadAlertStore(this).all()
+        roadWorker.execute {
+            val cached = CameraCache(this).read()
+            main.post {
+                if (!isDestroyed && !isFinishing) {
+                    cameraSnapshot = cached
+                    cameraStatus = if (cached == null) "No downloaded snapshot available. Download is manual." else "Offline cache loaded. Refresh is manual."
+                    refreshRoadAlerts(); roadScreen?.takeIf { it.isShowing }?.refresh()
+                }
+            }
+        }
         MapLibre.getInstance(this)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window.statusBarColor = ink
@@ -290,6 +305,11 @@ class MainActivity : Activity(), LocationListener {
             setOnClickListener { showRoadAlerts() }
         }
         top.addView(roadBanner)
+        cameraCredit = themed(label("Cameras © OpenStreetMap contributors · ODbL",10f),"muted").apply {
+            visibility = View.GONE
+            setOnClickListener { openCameraLicence() }
+        }
+        top.addView(cameraCredit)
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(14), dp(12), dp(14), 0)
         })
@@ -454,17 +474,64 @@ class MainActivity : Activity(), LocationListener {
         }
     }
     private fun refreshRoadAlerts() {
-        roadPoints = RoadAlertStore(this).all()
+        roadPoints = RoadAlertStore(this).all() + cameraSnapshot?.points.orEmpty()
+        if (::cameraCredit.isInitialized) cameraCredit.visibility = if (cameraSnapshot == null) View.GONE else View.VISIBLE
         renderRoadAlerts(); updateRoadWarning(false)
         if (foreground && preferences.getBoolean("road_alerts_enabled",false)) beginLocation()
     }
     private fun showRoadAlerts(point: LatLng? = map?.cameraPosition?.target) {
         hideKeyboard()
         roadScreen?.dismiss()
-        roadScreen = RoadAlertsScreen(this,point?.latitude,point?.longitude,::refreshRoadAlerts,::importRoadCameras) { note ->
+        roadScreen = RoadAlertsScreen(this,point?.latitude,point?.longitude,::refreshRoadAlerts,::importRoadCameras,
+            { cameraSnapshot },{ cameraStatus },::confirmCameraDownload) { note ->
             settingsScreen?.dismiss()
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(note.latitude,note.longitude),16.0))
         }.also { it.show() }
+    }
+    private fun openCameraLicence() {
+        try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(AustraliaCameras.COPYRIGHT_URL))) }
+        catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this,AustraliaCameras.COPYRIGHT_URL,Toast.LENGTH_LONG).show() }
+    }
+    private fun confirmCameraDownload() {
+        if (fetchingCameras) { Toast.makeText(this,"A camera download is already running.",Toast.LENGTH_SHORT).show(); return }
+        cameraDownloadDialog = AlertDialog.Builder(this).setTitle("Download Australia camera data?")
+            .setMessage("Fetch mapped fixed-camera nodes across Australia from OpenStreetMap via Private.coffee. This service was unavailable during development and may still fail.\n\nThe request is for the whole country; your GPS location and personal notes are not sent. The service sees your network address. Download is capped at 6 MB.\n\nOn success, this replaces only the previous downloaded OSM snapshot; personal/imported notes stay untouched. On any failure, the old cache stays. No automatic background polling.\n\nCommunity data may be incomplete or outdated. No live police, mobile deployment or radar/laser coverage. © OpenStreetMap contributors, ODbL.")
+            .setNegativeButton("Cancel",null).setNeutralButton("Licence") { _,_ -> openCameraLicence() }
+            .setPositiveButton("Download") { _,_ -> downloadAustraliaCameras() }.show()
+    }
+    private fun downloadAustraliaCameras() {
+        if (fetchingCameras) return
+        val now = System.currentTimeMillis()
+        val last = preferences.getLong("camera_fetch_attempt",0)
+        if (last > 0 && now >= last && now-last < 120_000) {
+            Toast.makeText(this,"Please wait two minutes between download attempts. Any previous cache is still available.",Toast.LENGTH_LONG).show(); return
+        }
+        preferences.edit().putLong("camera_fetch_attempt",now).apply()
+        fetchingCameras = true
+        cameraStatus = "Downloading Australian fixed-camera nodes… existing cache stays active."
+        roadScreen?.takeIf { it.isShowing }?.refresh()
+        roadWorker.execute {
+            try {
+                val snapshot = AustraliaCameras.download()
+                CameraCache(this).save(snapshot)
+                main.post {
+                    if (isDestroyed || isFinishing) return@post
+                    fetchingCameras = false; cameraSnapshot = snapshot
+                    cameraStatus = "Download succeeded: ${snapshot.points.size} mapped camera nodes. Not a complete camera register."
+                    refreshRoadAlerts(); roadScreen?.takeIf { it.isShowing }?.refresh()
+                    Toast.makeText(this,"${snapshot.points.size} OSM camera points cached for offline warnings.",Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                val detail = if (error is IllegalArgumentException) error.message else "Camera source unavailable or download failed. Try later."
+                main.post {
+                    if (isDestroyed || isFinishing) return@post
+                    fetchingCameras = false
+                    cameraStatus = "$detail Previous cache kept; personal notes unchanged."
+                    roadScreen?.takeIf { it.isShowing }?.refresh()
+                    Toast.makeText(this,cameraStatus,Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
     private fun importRoadCameras() {
         try {
@@ -1040,6 +1107,7 @@ class MainActivity : Activity(), LocationListener {
         musicScreen?.dismiss()
         musicBrowser?.dismiss()
         roadScreen?.dismiss()
+        cameraDownloadDialog?.dismiss()
         alertTone?.release(); alertTone = null
         music?.removeListener(musicListener)
         musicFuture?.let { MediaController.releaseFuture(it) }

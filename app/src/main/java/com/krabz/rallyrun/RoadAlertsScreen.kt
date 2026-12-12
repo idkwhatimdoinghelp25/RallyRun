@@ -13,6 +13,8 @@ import java.util.Locale
 
 class RoadAlertsScreen(private val host: Activity, private val latitude: Double?, private val longitude: Double?,
     private val onChanged: () -> Unit, private val importFile: () -> Unit,
+    private val snapshot: () -> CameraSnapshot?, private val downloadStatus: () -> String,
+    private val download: () -> Unit,
     private val onView: (RoadAlert) -> Unit) : Dialog(host,android.R.style.Theme_Material_NoActionBar) {
     private val look = Appearance(host)
     private val prefs = host.getSharedPreferences("rallyrun",Activity.MODE_PRIVATE)
@@ -33,7 +35,7 @@ class RoadAlertsScreen(private val host: Activity, private val latitude: Double?
         refresh()
     }
     fun refresh() {
-        val root = LinearLayout(host).apply {
+        val screen = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(look.background)
             isFocusableInTouchMode = true
             setOnApplyWindowInsetsListener { view,insets ->
@@ -41,11 +43,23 @@ class RoadAlertsScreen(private val host: Activity, private val latitude: Double?
                     dp(18)+insets.systemWindowInsetRight,dp(10)+insets.systemWindowInsetBottom); insets
             }
         }
+        val root = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
         val header = LinearLayout(host).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(text("Camera notes",23f),LinearLayout.LayoutParams(0,-2,1f))
         header.addView(button("Back") { dismiss() },LinearLayout.LayoutParams(dp(72),dp(48)))
-        root.addView(header)
-        root.addView(text("Personal/imported points only—not a live police feed or radar/laser detector. Coverage may be empty, outdated or incomplete. No points means no data, NOT a clear road.").apply { setTextColor(look.muted) })
+        screen.addView(header)
+        root.addView(text("Personal notes + optional OSM fixed-camera download. Not a live police feed or radar/laser detector. Coverage can be incomplete. No points does NOT mean a clear road.").apply { setTextColor(look.muted) })
+        root.addView(button("Australia · download / refresh") { download() },LinearLayout.LayoutParams(-1,dp(50)))
+        val cached = snapshot()
+        val age = cached?.let { ((System.currentTimeMillis()-it.downloadedAt).coerceAtLeast(0)/(24*60*60*1000L)) }
+        val date = cached?.let { java.text.SimpleDateFormat("d MMM yyyy, HH:mm",Locale.getDefault()).format(java.util.Date(it.downloadedAt)) }
+        root.addView(text(if (cached == null) "No Australian OSM camera cache installed. Source was unavailable during development."
+            else "${cached.points.size} mapped camera nodes · downloaded $date\nOSM database timestamp: ${cached.osmTimestamp}${if (age!! >= 30) "\nCache is $age days old. Refresh when convenient." else ""}",12f).apply { setTextColor(look.muted) })
+        root.addView(text(downloadStatus(),12f).apply { setTextColor(look.muted) })
+        root.addView(button("© OpenStreetMap contributors · ODbL") {
+            try { host.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(AustraliaCameras.COPYRIGHT_URL))) }
+            catch (_: android.content.ActivityNotFoundException) { Toast.makeText(host,AustraliaCameras.COPYRIGHT_URL,Toast.LENGTH_LONG).show() }
+        },LinearLayout.LayoutParams(-1,dp(44)))
         fun toggle(label: String,key: String) {
             root.addView(CheckBox(host).apply {
                 text = label; textSize = 14f; setTextColor(look.text)
@@ -85,8 +99,10 @@ class RoadAlertsScreen(private val host: Activity, private val latitude: Double?
         },LinearLayout.LayoutParams(0,dp(48),1f))
         root.addView(files)
         val now = System.currentTimeMillis()
-        val notes = store.all().sortedBy { !it.active(now) }
-        root.addView(text("${notes.count { it.active(now) }} active · ${notes.count { !it.active(now) }} expired · tap a note to view/remove",12f))
+        val personal = store.all()
+        val notes = (personal + cached?.points.orEmpty()).sortedBy { !it.active(now) }
+        root.addView(text("${personal.size} personal/imported · ${cached?.points?.size ?: 0} downloaded · tap a point for details",12f))
+        screen.addView(ScrollView(host).apply { addView(root) },LinearLayout.LayoutParams(-1,0,1.2f))
         val list = ListView(host)
         list.adapter = object : ArrayAdapter<RoadAlert>(host,android.R.layout.simple_list_item_1,notes) {
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
@@ -100,19 +116,21 @@ class RoadAlertsScreen(private val host: Activity, private val latitude: Double?
         }
         list.setOnItemClickListener { _,_,position,_ ->
             val note = notes[position]
-            child = AlertDialog.Builder(host).setTitle(note.label)
+            val builder = AlertDialog.Builder(host).setTitle(note.label)
                 .setMessage("${note.latitude}, ${note.longitude}\n${note.source}\nThis is a note, not confirmation of current enforcement.")
                 .setPositiveButton("View on map") { _,_ -> dismiss(); onView(note) }
-                .setNeutralButton("Remove…") { _,_ ->
+                .setNegativeButton("Cancel",null)
+            if (!note.id.startsWith("osm:node:")) builder.setNeutralButton("Remove…") { _,_ ->
                     child = AlertDialog.Builder(host).setTitle("Remove this note?").setMessage("Remove ‘${note.label}’ from this device? This cannot be undone here.")
                         .setNegativeButton("Cancel",null).setPositiveButton("Remove") { _,_ -> store.remove(note.id); onChanged(); refresh() }.show()
-                }.setNegativeButton("Cancel",null).show()
+                }
+            child = builder.show()
         }
         val frame = FrameLayout(host)
-        val empty = text("No camera data loaded. Add a personal map pin or import a camera file while parked.",15f).apply { gravity = Gravity.CENTER }
+        val empty = text("No camera data loaded. Download Australia, add a personal pin or import a file while parked. An unavailable source is not camera coverage.",15f).apply { gravity = Gravity.CENTER }
         frame.addView(list,FrameLayout.LayoutParams(-1,-1)); frame.addView(empty,FrameLayout.LayoutParams(-1,-1)); list.emptyView = empty
-        root.addView(frame,LinearLayout.LayoutParams(-1,0,1f))
-        setContentView(root); window?.setLayout(-1,-1); root.requestFocus(); root.requestApplyInsets()
+        screen.addView(frame,LinearLayout.LayoutParams(-1,0,1f))
+        setContentView(screen); window?.setLayout(-1,-1); screen.requestFocus(); screen.requestApplyInsets()
     }
     override fun dismiss() { child?.dismiss(); super.dismiss() }
 }

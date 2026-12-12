@@ -1,7 +1,7 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.7 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.8 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
@@ -22,8 +22,8 @@ Each build includes a `build-compatibility.txt` comparison with debug4/debug5
 while their artifacts remain available. Do not uninstall an existing app just
 because an update fails: preserve its notes/settings and check compatibility first.
 Subsequent Next builds must retain the `.next` application ID and repository key.
-CI also compares against debug7/debug8/debug9 and refuses to publish a known-incompatible Next
-update. Version 0.7 is intended to update those versions, preserving preferences and music folders.
+CI also compares against debug7/debug8/debug9/debug10 and refuses to publish a known-incompatible Next
+update. Version 0.8 is intended to update those versions, preserving preferences and music folders.
 
 ## What works in this milestone
 - Full-screen MapLibre map with charcoal floating panels, lime controls, purple
@@ -117,7 +117,25 @@ update. Version 0.7 is intended to update those versions, preserving preferences
   coordinates deduplicate to six decimal places; imports append, never clear the
   library. Parsing happens on a worker; labels/source remain local. No automatic
   external camera requests or location upload. Respect the source's licence.
-- This release ships NO camera dataset, live police/community feed, radar/laser
+- Optional Australia download/refresh under Camera notes queries OSM fixed-camera
+  nodes (`highway=speed_camera`) through Private.coffee Overpass. Explicit consent
+  only, no automatic polling or GPS/personal-note upload. The provider sees your IP.
+  Two-minute retry cooldown, 6 MB response limit, 10,000-node cap; oversized results,
+  HTTP/error HTML, partial-query remarks and empty results never replace the cache.
+  Success stores an atomic, separate offline snapshot, not the 2,000-note personal
+  library. Refresh replaces only that downloaded snapshot, never personal/imported notes.
+  The screen shows download date, OSM database timestamp, node count and age warning.
+  Database time does not prove individual cameras are current/active. Source data:
+  © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
+  That licence applies to the downloaded camera database, separately from app code.
+  Attribution is displayed on the map whenever the snapshot is loaded.
+  **The live service returned a database error during development; no national
+  snapshot or actual Australian point count was obtained.** Parser/failure tests
+  do not establish a successful live download. This is an unverified on-demand
+  downloader, not a claim of populated, complete Australia-wide coverage.
+  It does not include separate enforcement relations/average-speed zones or an
+  authoritative red-light-camera register. Downloads/refreshes should be made parked.
+- This release ships NO bundled camera dataset, live police/community feed, radar/laser
   sensing, background camera alerts or route-matched camera coverage. A phone does
   not detect enforcement radar/laser by itself. Follow applicable warning-device laws.
 
