@@ -10,7 +10,7 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
     <application android:theme="@android:style/Theme.Material.NoActionBar"
-        android:label="RallyRun Preview" android:allowBackup="false" android:supportsRtl="true"
+        android:label="RallyRun Next" android:allowBackup="false" android:supportsRtl="true"
         android:usesCleartextTraffic="false">
         <service android:name=".MusicService" android:exported="false" android:foregroundServiceType="mediaPlayback">
             <intent-filter>

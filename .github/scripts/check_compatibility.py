@@ -29,6 +29,10 @@ def identity(path):
 
 current = identity(apk)
 lines = [f'Package: {current[1]}; versionCode: {current[2]}', 'Signing source: persistent repository test key (explicit Gradle path)']
+if current[1] == 'com.krabz.rallyrun.next':
+    migration = 'RallyRun Next installs separately from Preview/debug5; existing Preview data is untouched and is not auto-migrated.'
+    lines.append(migration)
+    print(f'::notice title=Separate Next install::{migration}', flush=True)
 opener = urllib.request.build_opener(NoRedirect)
 for artifact, name in [(16613633707, 'debug4'), (16614402416, 'debug5')]:
     try:

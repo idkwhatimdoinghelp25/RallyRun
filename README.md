@@ -1,8 +1,11 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.4 installs as **RallyRun Preview**, app ID `com.krabz.rallyrun.preview`,
-alongside the original prototype without removing it or its data.
+Version 0.4 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+alongside RallyRun Preview/debug5 without removing it or its data. This separate
+install is an explicit signing migration: CI proved the persistent repository key
+does not match debug4/debug5. Their private signing identities are not available
+for making an in-place update. Existing preferences/notes are not auto-migrated.
 
 ## Install
 Open **Actions → Build Android APK → latest successful run → Artifacts** while
@@ -18,6 +21,7 @@ CI now fails if that key is absent and selects its path explicitly in Gradle.
 Each build includes a `build-compatibility.txt` comparison with debug4/debug5
 while their artifacts remain available. Do not uninstall an existing app just
 because an update fails: preserve its notes/settings and check compatibility first.
+Subsequent Next builds must retain the `.next` application ID and repository key.
 
 ## What works in this milestone
 - Full-screen MapLibre map with charcoal floating panels, lime controls, purple
@@ -64,7 +68,8 @@ Virtual replay speed is arbitrary, not suggested driving speed. This milestone
 lets us inspect and test geometry before implementing any live guidance.
 
 ## Quick test checklist
-1. Install over the previous **RallyRun Preview**, retaining its local preferences/notes.
+1. Install **RallyRun Next** alongside Preview. Confirm Preview remains available;
+   Next starts with its own settings. Do not uninstall Preview to install Next.
 2. Open Settings while the search keyboard is visible: keyboard should close.
 3. Try light/dark/system, accent colour, route colour, and each font; return to map.
 4. Preview a short route, open Settings, change appearance: route should remain.

@@ -45,6 +45,7 @@ jobs:
           failures = sum(int(s.get('failures', 0)) + int(s.get('errors', 0)) for s in suites)
           print(f'Unit tests: {tests}, failures/errors: {failures}')
           assert tests > 0 and failures == 0
+          print(f'::notice title=Unit tests::{tests} tests passed; failures/errors: {failures}')
           PY
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
       - name: Check previous-install compatibility

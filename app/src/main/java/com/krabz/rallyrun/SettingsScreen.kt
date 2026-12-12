@@ -123,8 +123,8 @@ class SettingsScreen(
             val extra = LinearLayout(host)
             listOf("Gold" to "#ffca28", "Mint" to "#38efac", "Red" to "#ff344f", "Blue" to "#367dff", "White" to "#f5f7ff").forEach { (name, value) ->
                 extra.addView(text(name, 12f).apply {
-                    gravity = Gravity.CENTER; setTextColor(Color.parseColor(value))
-                    minHeight = dp(48); background = shape(look.surface, prefs.getString(key, default).equals(value, true))
+                    gravity = Gravity.CENTER; setTextColor(Color.rgb(14, 18, 24))
+                    minHeight = dp(48); background = shape(Color.parseColor(value), prefs.getString(key, default).equals(value, true))
                     setOnClickListener { set(key, value) }
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(2), dp(8), dp(2), dp(8)) })
             }
@@ -208,7 +208,7 @@ class SettingsScreen(
         section("Start location", "Your current location is used by default.")
         action("Use my location", "Request permission or return to your GPS start.") { dismiss(); onGpsStart() }
         action("Set a manual start", "Use the centre of the map instead of GPS.") { dismiss(); onManualStart() }
-        content.addView(text("RallyRun Preview · 0.4\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
+        content.addView(text("RallyRun Next · 0.4\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
             setPadding(0, dp(24), 0, dp(10))
         })
         scroll = ScrollView(host).apply { addView(content); isFillViewport = true }
