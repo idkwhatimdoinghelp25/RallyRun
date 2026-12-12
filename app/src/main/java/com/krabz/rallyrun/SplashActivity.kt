@@ -10,12 +10,16 @@ import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.VideoView
+import android.net.Uri
 
-/** Static artwork placeholder; no video generation or forced video download. */
+/** Supplied GIF, transcoded locally to silent AVC with the original 5.32-second timing. */
 class SplashActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var opened = false
     private val continueToMap = Runnable { openMap() }
+    private lateinit var video: VideoView
+    private var position = 0
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(14,18,24)
@@ -26,13 +30,27 @@ class SplashActivity : Activity() {
                 view.setPadding(insets.systemWindowInsetLeft,insets.systemWindowInsetTop,insets.systemWindowInsetRight,insets.systemWindowInsetBottom); insets
             }
             setOnClickListener { openMap() }
-            contentDescription = "RallyRun splash artwork. Tap to open map."
+            contentDescription = "RallyRun animated splash. Tap to open map."
         }
-        root.addView(ImageView(this).apply {
+        val fallback = ImageView(this).apply {
             setImageResource(R.drawable.brand_splash)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "RallyRun launch artwork"
-        }, FrameLayout.LayoutParams(-1,-1))
+        }
+        root.addView(fallback, FrameLayout.LayoutParams(-1,-1))
+        video = VideoView(this).apply {
+            contentDescription = "RallyRun launch animation. Tap to skip."
+            setOnClickListener { openMap() }
+            setOnPreparedListener { media -> media.isLooping = false; media.setVolume(0f,0f) }
+            setOnInfoListener { _, what, _ ->
+                if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) fallback.visibility = android.view.View.GONE
+                false
+            }
+            setOnCompletionListener { openMap() }
+            setOnErrorListener { _, _, _ -> openMap(); true }
+            setVideoURI(Uri.parse("android.resource://$packageName/${R.raw.brand_splash_motion}"))
+        }
+        root.addView(video, FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
         root.addView(TextView(this).apply {
             text = "Tap to explore"; textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             setPadding(16,24,16,36)
@@ -45,6 +63,15 @@ class SplashActivity : Activity() {
         handler.removeCallbacks(continueToMap)
         startActivity(Intent(this, MainActivity::class.java)); finish()
     }
-    override fun onResume() { super.onResume(); handler.postDelayed(continueToMap, 1200) }
-    override fun onPause() { handler.removeCallbacks(continueToMap); super.onPause() }
+    override fun onResume() {
+        super.onResume()
+        video.seekTo(position); video.start()
+        handler.postDelayed(continueToMap,8000) // Decoder/surface fallback; normally completion opens the map.
+    }
+    override fun onPause() {
+        handler.removeCallbacks(continueToMap)
+        position = video.currentPosition; video.pause()
+        super.onPause()
+    }
+    override fun onDestroy() { handler.removeCallbacksAndMessages(null); video.stopPlayback(); super.onDestroy() }
 }

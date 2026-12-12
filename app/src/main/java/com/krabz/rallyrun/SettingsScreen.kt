@@ -14,7 +14,8 @@ class SettingsScreen(
     private val host: Activity,
     private val onChanged: () -> Unit,
     private val onManualStart: () -> Unit,
-    private val onGpsStart: () -> Unit
+    private val onGpsStart: () -> Unit,
+    private val onRoadAlerts: () -> Unit
 ) : Dialog(host, android.R.style.Theme_Material_NoActionBar) {
     private val prefs = host.getSharedPreferences("rallyrun", Activity.MODE_PRIVATE)
     private val look get() = Appearance(host)
@@ -143,6 +144,8 @@ class SettingsScreen(
             card.addView(text(subtitle, 12f, true).apply { setPadding(0, dp(4), 0, 0) })
             content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
+        section("Camera notes", "Personal/imported points, not a live police feed or radar detector.")
+        action("Camera notes & nearby warnings", "Import camera GeoJSON, save map pins, enable foreground warnings.") { onRoadAlerts() }
         section("Appearance", "Choose a look. Your changes are saved automatically.")
         choices("appearance", "dark", listOf("System" to "system", "Dark" to "dark", "Light" to "light"))
         section("Dashboard style", "Two-tone panels or an original console-inspired wave design. No moving effects while driving.")
@@ -214,7 +217,7 @@ class SettingsScreen(
         section("Start location", "Your current location is used by default.")
         action("Use my location", "Request permission or return to your GPS start.") { dismiss(); onGpsStart() }
         action("Set a manual start", "Use the centre of the map instead of GPS.") { dismiss(); onManualStart() }
-        content.addView(text("RallyRun Next · 0.5\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
+        content.addView(text("RallyRun Next · 0.7\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
             setPadding(0, dp(24), 0, dp(10))
         })
         scroll = ScrollView(host).apply { addView(content); isFillViewport = true }

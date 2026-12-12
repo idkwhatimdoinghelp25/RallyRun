@@ -1,7 +1,7 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.6 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.7 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
@@ -22,8 +22,8 @@ Each build includes a `build-compatibility.txt` comparison with debug4/debug5
 while their artifacts remain available. Do not uninstall an existing app just
 because an update fails: preserve its notes/settings and check compatibility first.
 Subsequent Next builds must retain the `.next` application ID and repository key.
-CI also compares against debug7/debug8 and refuses to publish a known-incompatible Next
-update. Version 0.6 is intended to update debug7/debug8, preserving local preferences and music folders.
+CI also compares against debug7/debug8/debug9 and refuses to publish a known-incompatible Next
+update. Version 0.7 is intended to update those versions, preserving preferences and music folders.
 
 ## What works in this milestone
 - Full-screen MapLibre map with charcoal floating panels, lime controls, purple
@@ -90,8 +90,36 @@ update. Version 0.6 is intended to update debug7/debug8, preserving local prefer
   surface hazards are not detected: the route has no verified road-surface elevation
   or surveyed pace notes. Flat geometry cannot supply a real rally co-driver's notes.
 - Supplied `download (1).jpg` is used for launcher artwork, padded to fit Android
-  icon masks. `download (2).jpg` is a static, skippable 1.2-second launch image.
-  Android 12+ may first show its system-managed app-icon splash. Video is deferred.
+  icon masks. Supplied `ezgif.com-gif-maker.gif` (73 frames / 5.32 seconds) is the
+  animated splash, transcoded to a bundled silent H.264 video (25 fps, original
+  1344×756 aspect ratio, final hold preserved). No network download or audio;
+  tap to skip. It fits rather than crops/stretches. Completion opens the map;
+  errors skip safely and an 8-second timeout prevents decoder hangs. Backgrounding
+  pauses playback. `download (2).jpg` remains a decoder-loading fallback.
+  Android 12+ may first show its system-managed app-icon splash.
+- Camera notes foundation: Settings → Camera notes, or long-press the map → save
+  a camera/temporary roadside-check note at that point (destination pinning remains
+  another long-press option). Camera notes persist; temporary check notes stop being
+  active after two hours. Amber map dots = cameras, blue = temporary checks. Expired
+  notes remain stored for review/removal; removing any note requires confirmation.
+- Opt-in 500 m proximity banner and separately optional short notification-volume
+  chime, with a ten-minute per-point cooldown. Foreground only, never simulated
+  replay positions; requires a real location fix ≤15 seconds old and accuracy ≤75 m.
+  Stale/inaccurate fixes suppress warnings. Straight-line proximity is not route/
+  direction matching: parallel or opposite roads can warn. Notes are unverified,
+  not evidence of active enforcement. No notes/no warning does NOT mean a clear road.
+- Import explicitly camera-tagged GeoJSON Point features through Android's local
+  file picker. Max file 2 MB, 10,000 input features, 2,000 saved notes in total.
+  Expected collection type: FeatureCollection; coordinates [longitude, latitude].
+  Accepted properties: alert_type=camera/speed_camera/red_light_camera, OSM
+  highway=speed_camera, or enforcement=maxspeed/traffic_signals. Optional name.
+  Other geometry/unlabelled POIs are not guessed to be cameras. Same imported
+  coordinates deduplicate to six decimal places; imports append, never clear the
+  library. Parsing happens on a worker; labels/source remain local. No automatic
+  external camera requests or location upload. Respect the source's licence.
+- This release ships NO camera dataset, live police/community feed, radar/laser
+  sensing, background camera alerts or route-matched camera coverage. A phone does
+  not detect enforcement radar/laser by itself. Follow applicable warning-device laws.
 
 **Not yet implemented:** live turn-by-turn navigation, live corner callouts, rerouting,
 offline regions, background tracking, accounts/private crews, cloud sync or track

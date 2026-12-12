@@ -66,6 +66,22 @@ class MainActivity : Activity(), LocationListener {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val musicWorker = Executors.newSingleThreadExecutor()
+    private val roadWorker = Executors.newSingleThreadExecutor()
+    private var roadScreen: RoadAlertsScreen? = null
+    private var roadPoints = listOf<RoadAlert>()
+    private var nextRoadExpiry = Long.MAX_VALUE
+    private lateinit var roadBanner: TextView
+    private var roadFix: Location? = null
+    private val roadChimed = mutableMapOf<String,Long>()
+    private var alertTone: android.media.ToneGenerator? = null
+    private val roadTick = object : Runnable {
+        override fun run() {
+            if (!foreground) return
+            if (System.currentTimeMillis() >= nextRoadExpiry) renderRoadAlerts()
+            updateRoadWarning(false)
+            main.postDelayed(this,5000)
+        }
+    }
     private var musicScanStatus = "Folders are scanned once; use Rescan after adding songs."
     private var scanningMusic = false
     private val preferences by lazy { getSharedPreferences("rallyrun", MODE_PRIVATE) }
@@ -177,6 +193,7 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        roadPoints = RoadAlertStore(this).all()
         MapLibre.getInstance(this)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window.statusBarColor = ink
@@ -268,6 +285,11 @@ class MainActivity : Activity(), LocationListener {
         nowPlaying.addView(musicPlay, LinearLayout.LayoutParams(dp(72), dp(42)))
         nowPlaying.addView(button("Browse") { showMusicBrowser() }, LinearLayout.LayoutParams(dp(80), dp(42)).apply { leftMargin = dp(6) })
         top.addView(nowPlaying)
+        roadBanner = themed(label("",13f),"accent").apply {
+            visibility = View.GONE
+            setOnClickListener { showRoadAlerts() }
+        }
+        top.addView(roadBanner)
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(14), dp(12), dp(14), 0)
         })
@@ -353,7 +375,10 @@ class MainActivity : Activity(), LocationListener {
             root.post { fitOverlays() }
             loadMapStyle(true)
             ready.addOnMapLongClickListener { point ->
-                chooseDestination(point, "Pinned destination")
+                AlertDialog.Builder(this).setTitle("Selected map point")
+                    .setItems(arrayOf("Set destination","Save camera / temporary check note")) { _,choice ->
+                        if (choice == 0) chooseDestination(point,"Pinned destination") else showRoadAlerts(point)
+                    }.setNegativeButton("Cancel",null).show()
                 true
             }
         }
@@ -403,12 +428,104 @@ class MainActivity : Activity(), LocationListener {
                 style.addLayer(CircleLayer("$id-dot", id).withProperties(circleRadius(if (id == "replay") 10f else 8f),
                     circleColor(colour), circleStrokeColor("#ffffff"), circleStrokeWidth(2f)))
             }
+            for ((id,colour) in listOf("road-cameras" to "#ffca28","road-checks" to "#59dfff")) {
+                style.addSource(GeoJsonSource(id))
+                style.addLayer(CircleLayer("$id-dot",id).withProperties(circleRadius(7f),circleColor(colour),
+                    circleStrokeColor("#101820"),circleStrokeWidth(2f)))
+            }
             if (resetCamera) {
                 val initial = lastLocation
                 ready.moveCamera(CameraUpdateFactory.newLatLngZoom(initial ?: LatLng(-25.3, 133.8), if (initial == null) 3.0 else 14.0))
             }
             if (routePoints.size >= 2) style.getSourceAs<GeoJsonSource>("route")?.setGeoJson(LineString.fromLngLats(routePoints))
             renderPoints()
+            renderRoadAlerts()
+        }
+    }
+
+    private fun renderRoadAlerts() {
+        val now = System.currentTimeMillis()
+        nextRoadExpiry = roadPoints.map { it.expiresAt }.filter { it > now }.minOrNull() ?: Long.MAX_VALUE
+        for ((source,temporary) in listOf("road-cameras" to false,"road-checks" to true)) {
+            val features = roadPoints.filter { it.active(now) && (it.kind == "temporary") == temporary }.map {
+                Feature.fromGeometry(Point.fromLngLat(it.longitude,it.latitude))
+            }
+            map?.style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(FeatureCollection.fromFeatures(features))
+        }
+    }
+    private fun refreshRoadAlerts() {
+        roadPoints = RoadAlertStore(this).all()
+        renderRoadAlerts(); updateRoadWarning(false)
+        if (foreground && preferences.getBoolean("road_alerts_enabled",false)) beginLocation()
+    }
+    private fun showRoadAlerts(point: LatLng? = map?.cameraPosition?.target) {
+        hideKeyboard()
+        roadScreen?.dismiss()
+        roadScreen = RoadAlertsScreen(this,point?.latitude,point?.longitude,::refreshRoadAlerts,::importRoadCameras) { note ->
+            settingsScreen?.dismiss()
+            map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(note.latitude,note.longitude),16.0))
+        }.also { it.show() }
+    }
+    private fun importRoadCameras() {
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+                putExtra(Intent.EXTRA_LOCAL_ONLY,true); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            },52)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this,"No file picker is available.",Toast.LENGTH_LONG).show()
+        }
+    }
+    private fun readRoadCameras(uri: Uri) {
+        if (uri.scheme != "content") return
+        Toast.makeText(this,"Reading camera file…",Toast.LENGTH_SHORT).show()
+        roadWorker.execute {
+            try {
+                val bytes = java.io.ByteArrayOutputStream()
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(buffer); if (n < 0) break
+                        require(bytes.size()+n <= 2_000_000) { "Choose a camera file smaller than 2 MB." }
+                        bytes.write(buffer,0,n)
+                    }
+                } ?: throw IllegalArgumentException("Cannot open this file.")
+                val imported = RoadAlerts.importGeoJson(bytes.toString("UTF-8"),System.currentTimeMillis())
+                main.post {
+                    if (isFinishing || isDestroyed) return@post
+                    try {
+                        val added = RoadAlertStore(this).merge(imported)
+                        refreshRoadAlerts(); roadScreen?.takeIf { it.isShowing }?.refresh()
+                        Toast.makeText(this,"$added camera notes added; ${imported.size-added} duplicates skipped. Source is unverified.",Toast.LENGTH_LONG).show()
+                    } catch (e: IllegalArgumentException) { Toast.makeText(this,e.message,Toast.LENGTH_LONG).show() }
+                }
+            } catch (e: Exception) {
+                val message = if (e is IllegalArgumentException) e.message else "Could not read this GeoJSON camera file. Check Format / help."
+                main.post { if (!isFinishing && !isDestroyed) Toast.makeText(this,message,Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+    private fun updateRoadWarning(chime: Boolean) {
+        if (!::roadBanner.isInitialized) return
+        roadBanner.visibility = View.GONE
+        val fix = roadFix ?: return
+        val age = (android.os.SystemClock.elapsedRealtimeNanos()-fix.elapsedRealtimeNanos)/1_000_000
+        if (!foreground || replaying || !preferences.getBoolean("road_alerts_enabled",false) ||
+            !RoadAlerts.eligibleFix(age,if (fix.hasAccuracy()) fix.accuracy else Float.POSITIVE_INFINITY)) return
+        val near = RoadAlerts.nearby(roadPoints,fix.latitude,fix.longitude,System.currentTimeMillis())
+        val (note,metres) = near.firstOrNull() ?: return
+        val distance = if (preferences.getBoolean("imperial",false)) "${(metres*3.28084/10).toInt()*10} ft" else "${(metres/10).toInt()*10} m"
+        roadBanner.text = "${if (note.kind == "temporary") "Check note" else "Saved camera"} nearby · $distance\n${note.label} · unverified, not route-matched"
+        roadBanner.visibility = View.VISIBLE
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (chime && preferences.getBoolean("road_alerts_chime",false) && near.any { now-(roadChimed[it.first.id] ?: -600_001L) >= 600_000L }) {
+            near.forEach { roadChimed[it.first.id] = now }
+            try {
+                alertTone?.release()
+                alertTone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION,65)
+                alertTone?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP,150)
+                main.postDelayed({ alertTone?.release(); alertTone = null },350)
+            } catch (_: RuntimeException) { alertTone?.release(); alertTone = null }
         }
     }
 
@@ -678,6 +795,7 @@ class MainActivity : Activity(), LocationListener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
+        if (requestCode == 52) { data.data?.let { readRoadCameras(it) }; return }
         if (requestCode == 51) {
             val uri = data.data ?: return
             try {
@@ -759,6 +877,8 @@ class MainActivity : Activity(), LocationListener {
         val first = lastLocation == null
         lastFixNanos = location.elapsedRealtimeNanos
         lastLocation = LatLng(location.latitude, location.longitude)
+        roadFix = Location(location)
+        updateRoadWarning(true)
         if (startIsGps && start == null) start = lastLocation
         if (first && startIsGps) status.text = if (destination == null)
             "You're here. Search for your next destination."
@@ -789,7 +909,7 @@ class MainActivity : Activity(), LocationListener {
                 renderPoints()
                 status.text = "Manual start set. Pick a destination and preview."
             }
-        }, { locate() }).also { screen ->
+        }, { locate() }, { showRoadAlerts() }).also { screen ->
             screen.setOnDismissListener { settingsScreen = null }
             screen.show()
         }
@@ -820,6 +940,7 @@ class MainActivity : Activity(), LocationListener {
                     if (!isDestroyed && foreground && revision == routeRevision) {
                         val camera = map?.cameraPosition
                         replaying = true
+                        roadBanner.visibility = View.GONE
                         bottomPanel.visibility = View.INVISIBLE
                         replay = ReplayScreen(this, path, cues) { point ->
                             map?.style?.getSourceAs<GeoJsonSource>("replay")?.setGeoJson(
@@ -898,11 +1019,14 @@ class MainActivity : Activity(), LocationListener {
             }.setNegativeButton("Cancel", null).show()
     }
 
-    override fun onStart() { super.onStart(); foreground = true; mapView.onStart(); if (startIsGps) beginLocation() }
+    override fun onStart() { super.onStart(); foreground = true; mapView.onStart(); if (startIsGps || preferences.getBoolean("road_alerts_enabled",false)) beginLocation(); main.post(roadTick) }
     override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance() }
     override fun onPause() { mapView.onPause(); super.onPause() }
     override fun onStop() {
         foreground = false
+        main.removeCallbacks(roadTick)
+        roadBanner.visibility = View.GONE
+        alertTone?.release(); alertTone = null
         replay?.dismiss()
         try { locations.removeUpdates(this) } catch (_: SecurityException) { }
         mapView.onStop()
@@ -915,11 +1039,15 @@ class MainActivity : Activity(), LocationListener {
         replay?.dismiss()
         musicScreen?.dismiss()
         musicBrowser?.dismiss()
+        roadScreen?.dismiss()
+        alertTone?.release(); alertTone = null
         music?.removeListener(musicListener)
         musicFuture?.let { MediaController.releaseFuture(it) }
         music = null
         worker.shutdownNow()
         musicWorker.shutdownNow()
+        roadWorker.shutdownNow()
+        main.removeCallbacksAndMessages(null)
         mapView.onDestroy()
         super.onDestroy()
     }
