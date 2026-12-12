@@ -148,8 +148,10 @@ class SettingsScreen(
         action("Camera notes & nearby warnings", "Import camera GeoJSON, save map pins, enable foreground warnings.") { onRoadAlerts() }
         section("Appearance", "Choose a look. Your changes are saved automatically.")
         choices("appearance", "dark", listOf("System" to "system", "Dark" to "dark", "Light" to "light"))
-        section("Dashboard style", "Two-tone panels or an original console-inspired wave design. No moving effects while driving.")
+        section("Dashboard style", "Static gradients, waves, carbon fibres, brushed metal, instrument grids or angular prisms. No moving effects while driving.")
         choices("skin", "solid", listOf("Solid" to "solid", "Two-tone" to "two", "Wave" to "wave"))
+        choices("skin", "solid", listOf("Carbon" to "carbon", "Brushed" to "brushed"))
+        choices("skin", "solid", listOf("Grid" to "grid", "Prism" to "prism"))
         fun preset(p: DashboardPreset) {
             val selected=prefs.getString("skin","solid")==p.skin &&
                 prefs.getString("primary","").equals(p.primary,true) &&
@@ -176,6 +178,8 @@ class SettingsScreen(
         DashboardPresets.classic.forEach { preset(it) }
         section("More wave moods", "Eight more static, console-inspired palettes. Tap a card to apply; your font, route colour and other settings stay yours.")
         DashboardPresets.extraWaves.forEach { preset(it) }
+        section("Textures & geometry", "Eight non-wave looks across four new static styles. Use your own primary, secondary and accent colours with any style. These are UI textures, not automotive paint finishes.")
+        DashboardPresets.textures.forEach { preset(it) }
         fun custom(title: String, key: String, current: Int) {
             action(title, "Colour board · RGB sliders · exact hex code") {
                 detailDialog = ColourEditor(host, title, current) { value ->
