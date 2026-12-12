@@ -35,7 +35,7 @@ if current[1] == 'com.krabz.rallyrun.next':
     print(f'::notice title=Separate Next install::{migration}', flush=True)
 opener = urllib.request.build_opener(NoRedirect)
 incompatible_next = False
-for artifact, name in [(16620233278, 'debug12'), (16619591734, 'debug11'), (16619086620, 'debug10'), (16617547859, 'debug9'), (16616728473, 'debug8'), (16615936603, 'debug7'), (16613633707, 'debug4'), (16614402416, 'debug5')]:
+for artifact, name in [(16622573866, 'main-v0.10.0-debug14'), (16620489348, 'debug13'), (16620233278, 'debug12'), (16619591734, 'debug11'), (16619086620, 'debug10'), (16617547859, 'debug9'), (16616728473, 'debug8'), (16615936603, 'debug7'), (16613633707, 'debug4'), (16614402416, 'debug5')]:
     try:
         request = urllib.request.Request(
             f'https://api.github.com/repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{artifact}/zip',
@@ -68,7 +68,7 @@ for artifact, name in [(16620233278, 'debug12'), (16619591734, 'debug11'), (1661
         line = f'{name}: signing_key_matches={same_key}; package_matches={same_package}; newer_version={newer}; update_compatible={same_key and same_package and newer}'
         print(f'::notice title=APK upgrade compatibility::{line}', flush=True)
         lines.append(line)
-        if name in ('debug7', 'debug8', 'debug9') and current[1] == 'com.krabz.rallyrun.next' and not (same_key and same_package and newer):
+        if name not in ('debug4', 'debug5') and current[1] == 'com.krabz.rallyrun.next' and not (same_key and same_package and newer):
             incompatible_next = True
     except Exception as error:
         line = f'{name}: comparison unavailable ({type(error).__name__}); no compatibility claim'

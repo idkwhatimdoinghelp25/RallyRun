@@ -1,7 +1,7 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.10 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.11 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
@@ -22,8 +22,52 @@ Each build includes a `build-compatibility.txt` comparison with debug4/debug5
 while their artifacts remain available. Do not uninstall an existing app just
 because an update fails: preserve its notes/settings and check compatibility first.
 Subsequent Next builds must retain the `.next` application ID and repository key.
-CI also compares against debug7/debug8/debug9/debug10/debug11/debug12 and refuses to publish a known-incompatible Next
-update. Version 0.10 is intended to update those versions, preserving preferences and music folders.
+CI also compares against debug7–13 and the main v0.10.0 build (debug14) and refuses to publish a known-incompatible Next
+update. Version 0.11 is intended to update those versions, preserving preferences and music folders.
+
+## Debug milestone: Profile, Trips and Garage
+- `main` and the published v0.10.0 preview remain unchanged. Development is on
+  `aria/map-first`; this milestone is not promoted or published as an official release.
+- Map controls now show **Profile** instead of Stats. **Trips** (renamed Stats)
+  and **Garage** live inside Profile, not as duplicate map buttons. Trips retain
+  their original storage, recorded measurements and editing/media behaviour;
+  end-of-trip wording is now **Save to Trips**.
+- Profile is a local creative canvas with optional nickname, tagline, location,
+  biography, profile picture and banner behind an overlapping avatar. Empty
+  descriptive fields don't appear on the presented profile. No signup or required
+  identity fields. No account, public posting, backend, automatic location on the
+  profile or upload. This is not yet an online social profile.
+- Garage has cover-image car cards and individual car pages with linked photos
+  and videos. Only populated fields appear on car pages. A name alone, a story
+  alone, or even an unnamed entry is valid. A fallback **Untitled car** is a UI
+  label, not a required name. Duplicate nicknames are allowed; internal IDs differ.
+- Name, about/car story and mods are the simple editor. A folded optional spec
+  sheet offers make, model, year, submodel/trim, colour, colour code, VIN,
+  registration, engine, transmission and wheels/tyres. All are optional free
+  text: no VIN-format check or required numeric year. VIN/registration aren't
+  collected automatically or shared. Leaving a field blank hides it on the car
+  page. Clearing all descriptive fields remains valid.
+- Storage limits: 200 cars; 24 unique photo/video links per car; 120-character
+  nickname; 240 characters per short spec; 16,000-character car story/profile bio;
+  32,000-character mods list. No automatic pruning, no delete-car feature.
+- Profile photos/banners/car covers use the document picker; car memories allow
+  multiple photos/videos. Persistent read grants, not copies; thumbnails use the
+  existing bounded memory-only loader. Android/provider limits still apply; the
+  app stops acquiring new grants at 450 total (including music/trips). Removing
+  a link requires confirmation and never deletes the original file. Existing
+  shared grants aren't automatically revoked. Moved/deleted originals or revoked
+  access can break links. Files can be opened in installed viewers.
+- Text saves before opening media selection; cancellation preserves those text
+  edits. Pending picker target survives activity recreation; unsaved editor text
+  isn't a saved draft. Back closes an editor without saving its unsaved text.
+- Profile/garage metadata uses a separate versioned local preference store, not
+  the trip-history keys. Invalid/unsupported saved data is reported and left
+  untouched rather than silently replaced with a blank profile. Garage nicknames
+  join previous trip-car names as optional end-of-trip suggestions; trips aren't
+  automatically bound to a garage car, so renaming a car doesn't rewrite history.
+- Same Next application ID/signing key: this debug build updates the current app,
+  not a second side-by-side installation. Source branches are separate, app data
+  is not. Phone appearance, picker providers and lifecycle still need device testing.
 
 ## What works in this milestone
 - **Your roadbook** redesign of Stats, inspired by a game-history profile rather
@@ -32,7 +76,7 @@ update. Version 0.10 is intended to update those versions, preserving preference
   header; and a horizontal recent-memories strip. Uses the app's theme/colours/fonts,
   original RallyRun styling, not Xbox assets. Cards open a drive's details and story.
   End trip asks **What car were you in?** with suggestions from previous entries
-  or Skip, followed by the existing Save to Stats / Don't save choice.
+  or Skip, followed by the existing Save to Trips / Don't save choice.
   - Saved drives can be renamed, assigned a car and cover image, given notes
     (up to 8,000 characters), and linked to up to 12 selected photos/videos. Edits
     change presentation only: measured numbers, trip identity and date stay intact.
@@ -54,13 +98,13 @@ update. Version 0.10 is intended to update those versions, preserving preference
     retained for calculations. There is no raw trip recording to delete afterward.
     Optional written notes/media references are the only added saved metadata.
     Earlier summary-only saves remain readable; drafts migrate without becoming
-    saved Stats entries. Existing saved trip measurements are preserved.
+    saved Trips entries. Existing saved trip measurements are preserved.
   - This remains local-only. Future online profiles require a backend, access controls,
     privacy choices and explicit media uploads; local file links aren't public URLs.
 - Trip stats: preview a route, then **Start trip · GPS stats**. **End trip** asks
   for confirmation and opens a summary: measured GPS distance, active-app duration
   including stops, average speed and a conservative filtered peak speed. Choose
-  **Save to Stats** or **Don't save**. The map's **Stats** button opens saved trips,
+  **Save to Trips** or **Don't save**. **Profile → Trips** opens saved trips,
   trip details and totals; old route-note/sharing tools remain available there.
   This is local saving, not an online post. Sharing opt-in is unrelated: no crew
   feature or backend is required. No leaderboards, personal locations or GPS tracks
@@ -83,7 +127,7 @@ update. Version 0.10 is intended to update those versions, preserving preference
   - A small recovery summary is checkpointed about every 10 s and when the app
     backgrounds, without coordinates. Relaunch recovers the trip or pending end
     summary; uncheckpointed work may be lost after an abrupt kill. Pending summaries
-    stay private until the user chooses Save or Don't save; only Save adds to Stats.
+    stay private until the user chooses Save or Don't save; only Save adds to Trips.
     Don't save explicitly discards only that pending trip, never earlier saved trips.
     Up to 1,000 saved trips; no automatic pruning or deletion. No device testing yet.
 - Full-screen MapLibre map with charcoal floating panels, lime controls, purple
