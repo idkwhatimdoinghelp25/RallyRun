@@ -150,17 +150,32 @@ class SettingsScreen(
         choices("appearance", "dark", listOf("System" to "system", "Dark" to "dark", "Light" to "light"))
         section("Dashboard style", "Two-tone panels or an original console-inspired wave design. No moving effects while driving.")
         choices("skin", "solid", listOf("Solid" to "solid", "Two-tone" to "two", "Wave" to "wave"))
-        fun preset(title: String, primary: String, secondary: String, accent: String, skin: String) {
-            action(title, "$primary / $secondary") {
-                prefs.edit().putString("primary", primary).putString("secondary", secondary)
-                    .putString("accent", accent).putString("skin", skin).apply()
-                onChanged(); render()
+        fun preset(p: DashboardPreset) {
+            val selected=prefs.getString("skin","solid")==p.skin &&
+                prefs.getString("primary","").equals(p.primary,true) &&
+                prefs.getString("secondary","").equals(p.secondary,true) &&
+                prefs.getString("accent","").equals(p.accent,true)
+            val card=LinearLayout(host).apply {
+                orientation=LinearLayout.VERTICAL;setPadding(dp(14),dp(12),dp(14),dp(12))
+                background=shape(look.surface,selected);isFocusable=true
+                contentDescription="${p.title}${if (selected) ", selected" else ""}. Apply dashboard colours and accent."
+                setOnClickListener {
+                    prefs.edit().putString("primary",p.primary).putString("secondary",p.secondary)
+                        .putString("accent",p.accent).putString("skin",p.skin).apply()
+                    onChanged();render()
+                }
             }
+            card.addView(text("${if (selected) "✓  " else ""}${p.title}",16f))
+            card.addView(LinearLayout(host).apply {
+                for (hex in listOf(p.primary,p.secondary,p.accent)) addView(View(host).apply {
+                    background=shape(Color.parseColor(hex))
+                },LinearLayout.LayoutParams(0,dp(20),1f).apply { setMargins(dp(2),dp(8),dp(2),0) })
+            })
+            content.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         }
-        preset("Midnight wave", "#101827", "#263961", "#59dfff", "wave")
-        preset("Purple haze wave", "#170e29", "#482c68", "#ff79c6", "wave")
-        preset("Storm teal two-tone", "#0c2026", "#184b50", "#38efac", "two")
-        preset("Red dirt two-tone", "#261917", "#613729", "#ffca28", "two")
+        DashboardPresets.classic.forEach { preset(it) }
+        section("More wave moods", "Eight more static, console-inspired palettes. Tap a card to apply; your font, route colour and other settings stay yours.")
+        DashboardPresets.extraWaves.forEach { preset(it) }
         fun custom(title: String, key: String, current: Int) {
             action(title, "Colour board · RGB sliders · exact hex code") {
                 detailDialog = ColourEditor(host, title, current) { value ->
@@ -217,7 +232,8 @@ class SettingsScreen(
         section("Start location", "Your current location is used by default.")
         action("Use my location", "Request permission or return to your GPS start.") { dismiss(); onGpsStart() }
         action("Set a manual start", "Use the centre of the map instead of GPS.") { dismiss(); onManualStart() }
-        content.addView(text("RallyRun Next · 0.7\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
+        val version=host.packageManager.getPackageInfo(host.packageName,0).versionName
+        content.addView(text("RallyRun Next · $version\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
             setPadding(0, dp(24), 0, dp(10))
         })
         scroll = ScrollView(host).apply { addView(content); isFillViewport = true }

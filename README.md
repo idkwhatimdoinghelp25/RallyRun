@@ -1,13 +1,15 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.11 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.12 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
 for making an in-place update. Existing preferences/notes are not auto-migrated.
 
 ## Install
+Main snapshots are available as APKs under **GitHub → Releases**. They still use
+the persistent test signing identity (preview, not Google Play production).
 Open **Actions → Build Android APK → latest successful run → Artifacts** while
 signed into GitHub. Download and extract `RallyRun-debug-…`, then install
 `app-debug.apk` on Android. Grant installation permission only to a trusted file
@@ -22,12 +24,29 @@ Each build includes a `build-compatibility.txt` comparison with debug4/debug5
 while their artifacts remain available. Do not uninstall an existing app just
 because an update fails: preserve its notes/settings and check compatibility first.
 Subsequent Next builds must retain the `.next` application ID and repository key.
-CI also compares against debug7–13 and the main v0.10.0 build (debug14) and refuses to publish a known-incompatible Next
-update. Version 0.11 is intended to update those versions, preserving preferences and music folders.
+CI also compares against debug7–13, the main v0.10.0 build (debug14), and debug15 and refuses to publish a known-incompatible Next
+update. Version 0.12 is intended to update those versions, preserving preferences and music folders.
+
+## Version 0.12: eight more wave moods
+- Adds **Ocean glass**, **Northern lights**, **Amethyst drift**, **Ember glow**,
+  **Rose quartz**, **Moonlight silver**, **Neon skyline** and **Solar gold** wave
+  palettes under Settings → Dashboard style → More wave moods.
+- Keeps Midnight wave, Purple haze wave, both existing two-tone presets, solid
+  mode and all custom colour/font controls. Cards now show palette swatches and
+  mark the selected exact palette. Choosing one changes only primary, secondary,
+  accent and skin preferences—not font, route colour, units, media or profile data.
+- These are original static console-inspired colours using the existing wave
+  renderer: no added animation, downloads, branded console assets or permissions.
+- The main v0.12 release also promotes the already-approved Profile/Trips/Garage
+  milestone from debug15. Ongoing debug work remains on `aria/map-first`.
+- Automated tests and signing/package/version checks still run. No additional
+  phone test was requested for the palette additions; automated colour checks
+  are not a device or accessibility certification.
 
 ## Debug milestone: Profile, Trips and Garage
-- `main` and the published v0.10.0 preview remain unchanged. Development is on
-  `aria/map-first`; this milestone is not promoted or published as an official release.
+- Originally introduced on debug15 (`aria/map-first`), then approved for the
+  main v0.12 preview alongside the extra palettes. The old v0.10.0 release remains
+  available unchanged. New experiments continue separately on the debug branch.
 - Map controls now show **Profile** instead of Stats. **Trips** (renamed Stats)
   and **Garage** live inside Profile, not as duplicate map buttons. Trips retain
   their original storage, recorded measurements and editing/media behaviour;
