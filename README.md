@@ -1,3 +1,256 @@
-# RallyRun
+# RallyRun — Android prototype
 
-Android map-first driving companion prototype.
+Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
+Version 0.10 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+alongside RallyRun Preview/debug5 without removing it or its data. This separate
+install is an explicit signing migration: CI proved the persistent repository key
+does not match debug4/debug5. Their private signing identities are not available
+for making an in-place update. Existing preferences/notes are not auto-migrated.
+
+## Install
+Open **Actions → Build Android APK → latest successful run → Artifacts** while
+signed into GitHub. Download and extract `RallyRun-debug-…`, then install
+`app-debug.apk` on Android. Grant installation permission only to a trusted file
+manager and disable it afterward. No paid developer account is needed.
+
+This is a DEBUG build, not a production release. The repository's
+`ANDROID_DEBUG_KEYSTORE_BASE64` Actions secret supplies a consistent test signing
+identity for preview builds. Never commit or publish that key. If building a fork,
+configure your own key; otherwise clean CI runners may sign incompatible updates.
+CI now fails if that key is absent and selects its path explicitly in Gradle.
+Each build includes a `build-compatibility.txt` comparison with debug4/debug5
+while their artifacts remain available. Do not uninstall an existing app just
+because an update fails: preserve its notes/settings and check compatibility first.
+Subsequent Next builds must retain the `.next` application ID and repository key.
+CI also compares against debug7/debug8/debug9/debug10/debug11/debug12 and refuses to publish a known-incompatible Next
+update. Version 0.10 is intended to update those versions, preserving preferences and music folders.
+
+## What works in this milestone
+- **Your roadbook** redesign of Stats, inspired by a game-history profile rather
+  than a plain measurements list: cover-image drive cards, name, date, car, duration,
+  distance and average/peak speeds; a garage-style total-drives/distance/seat-time
+  header; and a horizontal recent-memories strip. Uses the app's theme/colours/fonts,
+  original RallyRun styling, not Xbox assets. Cards open a drive's details and story.
+  End trip asks **What car were you in?** with suggestions from previous entries
+  or Skip, followed by the existing Save to Stats / Don't save choice.
+  - Saved drives can be renamed, assigned a car and cover image, given notes
+    (up to 8,000 characters), and linked to up to 12 selected photos/videos. Edits
+    change presentation only: measured numbers, trip identity and date stay intact.
+    Car names are free text, not a vehicle database or telemetry integration.
+  - Android's document picker grants read access to chosen originals. The app saves
+    their content-URI references, not copied image/video files; no capture, automatic
+    media recording, uploads or public profiles. Covers are images; memories can
+    be photos/videos and open in an installed viewer. Thumbnails are sampled on
+    workers with an 8 MB in-memory cache, not a persistent disk cache. Video preview
+    thumbnails use Android 10+; older devices show a video placeholder. File-provider
+    support and permissions vary; inaccessible images show a fallback. Moved/deleted
+    originals or revoked permissions can break links and require re-selection.
+    Cover orientation/format display depends on device decoding. The app conservatively
+    stops requesting new persistent grants at 450 total grants (including music).
+    Removing a cover/memory link asks for confirmation and NEVER deletes its original;
+    it does not revoke permissions potentially used by other drives/music.
+  - A multi-hour drive does NOT create a growing GPS log or audio/video recording.
+    Only constant-size running aggregates and a last in-memory position/speed are
+    retained for calculations. There is no raw trip recording to delete afterward.
+    Optional written notes/media references are the only added saved metadata.
+    Earlier summary-only saves remain readable; drafts migrate without becoming
+    saved Stats entries. Existing saved trip measurements are preserved.
+  - This remains local-only. Future online profiles require a backend, access controls,
+    privacy choices and explicit media uploads; local file links aren't public URLs.
+- Trip stats: preview a route, then **Start trip · GPS stats**. **End trip** asks
+  for confirmation and opens a summary: measured GPS distance, active-app duration
+  including stops, average speed and a conservative filtered peak speed. Choose
+  **Save to Stats** or **Don't save**. The map's **Stats** button opens saved trips,
+  trip details and totals; old route-note/sharing tools remain available there.
+  This is local saving, not an online post. Sharing opt-in is unrelated: no crew
+  feature or backend is required. No leaderboards, personal locations or GPS tracks
+  are stored/uploaded by the trip recorder. Destination name and aggregate numbers
+  are stored privately on this device only.
+  - Screen stays awake during recording. Background/screen-lock pauses recording
+    and its timer; returning resumes with a new GPS anchor. This is NOT background
+    tracking or turn-by-turn navigation. End only while parked; arrival is not
+    detected automatically. Changing a preview does not reset the active trip.
+  - GPS-provider fixes only: fresh within 10 s, accuracy ≤25 m. Network/replay fixes
+    never count. Distance is estimated from accepted coordinates with a drift
+    threshold; gaps over 15 s and implausible jumps are not joined. Missing GPS,
+    coarse sampling and filtering can undercount distance/average speed. Peak speed
+    needs two consecutive GPS speed readings within 10 s (the lower is used);
+    available speed uncertainty must be ≤3 m/s. Missing speed is not invented.
+    Average is recorded distance divided by foreground duration, including stops
+    and in-app GPS gaps. It is not a moving-only average or certified measurement.
+  - **Overall safety score: Not rated.** GPS alone cannot establish speed-limit
+    compliance, road conditions or safe driving. No fabricated safety percentage.
+  - A small recovery summary is checkpointed about every 10 s and when the app
+    backgrounds, without coordinates. Relaunch recovers the trip or pending end
+    summary; uncheckpointed work may be lost after an abrupt kill. Pending summaries
+    stay private until the user chooses Save or Don't save; only Save adds to Stats.
+    Don't save explicitly discards only that pending trip, never earlier saved trips.
+    Up to 1,000 saved trips; no automatic pruning or deletion. No device testing yet.
+- Full-screen MapLibre map with charcoal floating panels, lime controls, purple
+  routes, pan/zoom and visible map attribution.
+- Explicit address/place search using Android's Geocoder (device availability varies).
+- Requests location permission on first launch. Your current location is the
+  default route start; no separate start-selection step is needed. Permission
+  refusal is respected on later launches. Manual start is available in Settings.
+- Search or long-press to choose a destination, then Preview route.
+- One-shot road-route preview with distance and estimated travel time.
+- Foreground GPS location with opt-in follow mode; stop tracking in the background.
+- Metric/imperial display preference, locally saved trip notes, Android share sheet.
+- Full-screen, scrollable settings, with separate sections instead of nested alerts.
+- Dark/light/system appearance, recoloured night map, ten accent and route colours,
+  and three built-in UI font families. Preferences persist; appearance changes do
+  not restart the activity or discard the currently loaded route. Map label fonts
+  stay defined by the map style.
+- Two-tone and original console-inspired static wave dashboard presets, independently
+  editable primary/secondary colours, colour spectrum, RGB sliders and exact opaque
+  `#RRGGBB` / `#FFRRGGBB` input for dashboard, accent and route colours.
+- Local audio through Android's document picker (multi-select), with Media3 play/pause,
+  previous/next, seeking, an on-map mini player, background music and Android media
+  controls. Only selected file URIs/titles are saved locally; no library-wide storage
+  permission or audio upload. The queue is restored without auto-playing on launch.
+  Moved/deleted files or providers without persistent access may need reselecting.
+- Add folder uses Android's folder picker and scans that folder and all subfolders
+  on a separate worker. Add each music folder once; tree grants and the library are
+  remembered. Rescan adds newly found tracks without deleting existing entries or
+  interrupting current playback. Overlapping folder grants deduplicate by document
+  identity when the provider exposes stable IDs. Limits: 10,000 tracks, 5,000 folders,
+  100,000 examined entries per scan. Only granted folders are accessed. Android 11+
+  may prohibit storage roots/Downloads; choose the actual music subfolder instead.
+  Media codecs depend on the device. Removed files remain in the queue and may need
+  to be skipped; this release does not provide library cleanup.
+- Music shuffle/loop controls and reserved Android notification previous/next slots.
+  Android enables these actions only when the queue/repeat mode permits skipping;
+  a one-song, non-looping queue has no next song. OEM compact layouts can differ.
+- Browse beside the map mini-player's Play/Pause, also available inside Music:
+  alphabetical, scrollable list of the entire current music queue, search by title/
+  filename (case/accent insensitive, all search words required), Clear and song counts.
+  Tap any result to play that actual queue item, not its filtered position. The queue
+  is not replaced/reordered and shuffle stays unchanged. Folder scans refresh an open
+  list. Filtering runs on a worker; older search results are discarded. Files are not
+  uploaded and no additional permissions are requested. Browse while parked.
+- Route replay after a successful preview: play/pause, seek, 1×/5×/20× virtual playback,
+  moving simulated marker, multi-scale gentle/broad bend cues, selectable Balanced/
+  Detailed sensitivity, and routing-engine maneuver instructions. Roundabout exit
+  numbers are used only when provided by the router, never guessed from geometry.
+  Geometry cues are suppressed near maneuver/roundabout instructions. Far-away
+  cues display as 'Road continues' rather than an imminent turn. Optional replay-only speech
+  uses the device's installed TTS engine (availability/network use vary by engine).
+  Speech requests transient audio focus so music can duck during instructions.
+  Replay closes when the app is backgrounded and does not create GPS trip recordings.
+- Co-driver voice selection from the installed Android TTS engine, preview, speech
+  rate and pitch; Android voice settings link for installing/enabling more voices.
+  Online/offline labels are supplied by the engine. There is no voice cloning,
+  recording or bundled paid/cloud speech provider.
+- Plain/Rally wording, default Rally: 'Easy left', 'Junction, turn right', and 'into'
+  for nearby opposite bends. This is wording, not validated 1–6 pace-note grading.
+- Explicit router maneuvers can now say 'Stay straight', 'Veer slightly left/right',
+  'Stay straight at the fork', directional merges/ramps/exits, and U-turns. A road-name
+  change alone does not trigger repeated straight calls. Missing/unknown directions
+  are not defaulted to right. Crests, hills, dips, jumps, don't-cut and visibility/
+  surface hazards are not detected: the route has no verified road-surface elevation
+  or surveyed pace notes. Flat geometry cannot supply a real rally co-driver's notes.
+- Supplied `download (1).jpg` is used for launcher artwork, padded to fit Android
+  icon masks. Supplied `ezgif.com-gif-maker.gif` (73 frames / 5.32 seconds) is the
+  animated splash, transcoded to a bundled silent H.264 video (25 fps, original
+  1344×756 aspect ratio, final hold preserved). No network download or audio;
+  tap to skip. It fits rather than crops/stretches. Completion opens the map;
+  errors skip safely and an 8-second timeout prevents decoder hangs. Backgrounding
+  pauses playback. `download (2).jpg` remains a decoder-loading fallback.
+  Android 12+ may first show its system-managed app-icon splash.
+- Camera notes foundation: Settings → Camera notes, or long-press the map → save
+  a camera/temporary roadside-check note at that point (destination pinning remains
+  another long-press option). Camera notes persist; temporary check notes stop being
+  active after two hours. Amber map dots = cameras, blue = temporary checks. Expired
+  notes remain stored for review/removal; removing any note requires confirmation.
+- Opt-in 500 m proximity banner and separately optional short notification-volume
+  chime, with a ten-minute per-point cooldown. Foreground only, never simulated
+  replay positions; requires a real location fix ≤15 seconds old and accuracy ≤75 m.
+  Stale/inaccurate fixes suppress warnings. Straight-line proximity is not route/
+  direction matching: parallel or opposite roads can warn. Notes are unverified,
+  not evidence of active enforcement. No notes/no warning does NOT mean a clear road.
+- Import explicitly camera-tagged GeoJSON Point features through Android's local
+  file picker. Max file 2 MB, 10,000 input features, 2,000 saved notes in total.
+  Expected collection type: FeatureCollection; coordinates [longitude, latitude].
+  Accepted properties: alert_type=camera/speed_camera/red_light_camera, OSM
+  highway=speed_camera, or enforcement=maxspeed/traffic_signals. Optional name.
+  Other geometry/unlabelled POIs are not guessed to be cameras. Same imported
+  coordinates deduplicate to six decimal places; imports append, never clear the
+  library. Parsing happens on a worker; labels/source remain local. No automatic
+  external camera requests or location upload. Respect the source's licence.
+- Optional Australia download/refresh under Camera notes queries OSM fixed-camera
+  nodes (`highway=speed_camera`) through Private.coffee Overpass. Explicit consent
+  only, no automatic polling or GPS/personal-note upload. The provider sees your IP.
+  Two-minute retry cooldown, 6 MB response limit, 10,000-node cap; oversized results,
+  HTTP/error HTML, partial-query remarks and empty results never replace the cache.
+  Success stores an atomic, separate offline snapshot, not the 2,000-note personal
+  library. Refresh replaces only that downloaded snapshot, never personal/imported notes.
+  The screen shows download date, OSM database timestamp, node count and age warning.
+  Database time does not prove individual cameras are current/active. Source data:
+  © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
+  That licence applies to the downloaded camera database, separately from app code.
+  Attribution is displayed on the map whenever the snapshot is loaded.
+  **The live service returned a database error during development; no national
+  snapshot or actual Australian point count was obtained.** Parser/failure tests
+  do not establish a successful live download. This is an unverified on-demand
+  downloader, not a claim of populated, complete Australia-wide coverage.
+  It does not include separate enforcement relations/average-speed zones or an
+  authoritative red-light-camera register. Downloads/refreshes should be made parked.
+- This release ships NO bundled camera dataset, live police/community feed, radar/laser
+  sensing, background camera alerts or route-matched camera coverage. A phone does
+  not detect enforcement radar/laser by itself. Follow applicable warning-device laws.
+
+**Not yet implemented:** live turn-by-turn navigation, live corner callouts, rerouting,
+offline regions, background tracking, accounts/private crews, cloud sync or track
+timing. Route preview is not live navigation and must not be treated as such.
+Set routes while parked. Map geometry is not evidence of a safe cornering speed.
+Replay cues use heading changes over fixed-distance samples, not a road survey.
+They can include junctions, miss bends or merge adjacent bends; they do not classify
+safe speed, visibility, road width, traction, corner severity or traffic conditions.
+Virtual replay speed is arbitrary, not suggested driving speed. This milestone
+lets us inspect and test geometry before implementing any live guidance.
+
+## Quick test checklist
+1. Install **RallyRun Next** alongside Preview. Confirm Preview remains available;
+   Next starts with its own settings. Do not uninstall Preview to install Next.
+2. Open Settings while the search keyboard is visible: keyboard should close.
+3. Try light/dark/system, accent colour, route colour, and each font; return to map.
+4. Preview a short route, open Settings, change appearance: route should remain.
+5. Tap Replay route; play, pause, seek, and change playback multiplier, then close.
+6. Optionally enable replay speech in Settings; availability depends on installed TTS.
+7. Background during replay: playback/audio should stop. No live navigation is provided.
+8. While parked, tap Music, add local MP3s, play/pause/skip/seek and lock the screen.
+   Music should continue; unplugging wired headphones should pause playback. Check
+   Bluetooth/media controls and audio ducking during spoken replay on the device.
+9. Try each dashboard preset and exact hex/RGB values; check readable text after restart.
+10. Preview a route through a known roundabout and verify the exit count against the map;
+    unknown exit metadata must say unavailable, not invent a count.
+
+Artwork originals are retained in `app/src/main/res/drawable-nodpi/brand_*.jpg`.
+Future animated splash work can replace the static placeholder without changing
+the application ID or music/appearance preferences.
+
+## Network and privacy
+Internet is currently required. Map style/tiles use OpenFreeMap
+(`https://tiles.openfreemap.org/styles/liberty`, OpenStreetMap-derived data).
+Explicit route requests send start/destination coordinates to the public OSRM
+demo (`https://router.project-osrm.org`). These are development services, with
+no availability or production-capacity guarantee. No automatic route polling,
+tile prefetching or offline bulk downloads are performed. Search terms are
+passed to the device's Android geocoding provider; that provider varies by device.
+Location tracking runs only while this screen is in the foreground, after
+permission is granted. Approximate location is supported but may affect routing.
+Location is kept in memory; only a trip note explicitly saved by the user is
+stored locally. Sharing opens the system share sheet and requires user action.
+Selected music stays on the device. Android document providers and TTS engines
+may have their own network behavior; prefer local storage and an installed offline voice.
+No analytics, accounts, model API calls or embedded API credentials.
+
+Before public release: review current provider terms/attribution, use an
+appropriate production routing/search service or self-host, test older devices,
+add instrumentation tests and validate guidance on closed-course/replay data.
+
+## Build
+Open this folder in Android Studio and use its bundled/configured JDK 17+ compatible
+with Gradle 8.11.1. CI installs Gradle 8.11.1 explicitly. There is no checked-in
+Gradle wrapper yet; use installed Gradle 8.11.1 or generate a wrapper using
+`gradle wrapper --gradle-version 8.11.1`. Build with `gradle :app:assembleDebug`.
