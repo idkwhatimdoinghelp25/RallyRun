@@ -1,6 +1,8 @@
 # RallyRun — Android prototype
 
-Map-first driving companion. Package `com.krabz.rallyrun`, Android 6/API 23+.
+Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
+Version 0.2 installs as **RallyRun Preview**, app ID `com.krabz.rallyrun.preview`,
+alongside the original prototype without removing it or its data.
 
 ## Install
 Open **Actions → Build Android APK → latest successful run → Artifacts** while
@@ -8,16 +10,19 @@ signed into GitHub. Download and extract `RallyRun-debug-…`, then install
 `app-debug.apk` on Android. Grant installation permission only to a trusted file
 manager and disable it afterward. No paid developer account is needed.
 
-This is a DEBUG build, not a signed production release. Without the optional
-`ANDROID_DEBUG_KEYSTORE_BASE64` Actions secret, each clean runner may generate a
-different signing key; Android then refuses an in-place update. Do not uninstall
-an older build without first accepting that its local data would be lost. Set a
-consistent test signing key before relying on persistent data. Never commit a key.
+This is a DEBUG build, not a production release. The repository's
+`ANDROID_DEBUG_KEYSTORE_BASE64` Actions secret supplies a consistent test signing
+identity for preview builds. Never commit or publish that key. If building a fork,
+configure your own key; otherwise clean CI runners may sign incompatible updates.
 
 ## What works in this milestone
-- Full-screen MapLibre map, pan/zoom and visible map attribution.
+- Full-screen MapLibre map with charcoal floating panels, lime controls, purple
+  routes, pan/zoom and visible map attribution.
 - Explicit address/place search using Android's Geocoder (device availability varies).
-- Long-press destination; set a start by locating yourself or choosing map centre.
+- Requests location permission on first launch. Your current location is the
+  default route start; no separate start-selection step is needed. Permission
+  refusal is respected on later launches. Manual start is available in Settings.
+- Search or long-press to choose a destination, then Preview route.
 - One-shot road-route preview with distance and estimated travel time.
 - Foreground GPS location with opt-in follow mode; stop tracking in the background.
 - Metric/imperial display preference, locally saved trip notes, Android share sheet.
@@ -35,6 +40,8 @@ demo (`https://router.project-osrm.org`). These are development services, with
 no availability or production-capacity guarantee. No automatic route polling,
 tile prefetching or offline bulk downloads are performed. Search terms are
 passed to the device's Android geocoding provider; that provider varies by device.
+Location tracking runs only while this screen is in the foreground, after
+permission is granted. Approximate location is supported but may affect routing.
 Location is kept in memory; only a trip note explicitly saved by the user is
 stored locally. Sharing opens the system share sheet and requires user action.
 No analytics, accounts, model API calls or embedded API credentials.
