@@ -3,7 +3,8 @@ package com.krabz.rallyrun
 import kotlin.math.*
 
 data class RoadPoint(val latitude: Double, val longitude: Double)
-data class BendCue(val distance: Double, val direction: String)
+data class BendCue(val distance: Double, val direction: String, val message: String = "$direction ahead",
+    val kind: String = "bend", val exclusionEnd: Double = distance)
 
 /** Geometry-only replay cues; never a safe-speed or visibility assessment. */
 class ReplayPath(val points: List<RoadPoint>) {
@@ -34,21 +35,30 @@ class ReplayPath(val points: List<RoadPoint>) {
             signedAngle(a.longitude + deltaLon * ratio))
     }
 
-    fun cues(): List<BendCue> {
+    fun cues(detailed: Boolean = true): List<BendCue> {
         val output = mutableListOf<BendCue>()
-        var cursor = 60.0
+        var cursor = 35.0
         var lastCue = -200.0
         // Fixed distance sampling avoids dependence on raw vertex density.
-        while (cursor < length - 60.0) {
-            val before = position(cursor - 50)
+        while (cursor < length - 35.0) {
             val here = position(cursor)
-            val after = position(cursor + 50)
-            val delta = signedAngle(bearing(here, after) - bearing(before, here))
-            if (abs(delta) >= 28 && cursor - lastCue >= 150) {
-                output.add(BendCue(cursor, if (delta < 0) "Left" else "Right"))
+            val near = signedAngle(bearing(here, position(cursor + 40)) - bearing(position(cursor - 40), here))
+            val medium = signedAngle(bearing(here, position(cursor + 90)) - bearing(position(cursor - 90), here))
+            val broad = signedAngle(bearing(here, position(cursor + 180)) - bearing(position(cursor - 180), here))
+            val delta = when {
+                abs(near) >= (if (detailed) 10 else 22) -> near
+                abs(medium) >= (if (detailed) 14 else 28) -> medium
+                abs(broad) >= (if (detailed) 16 else 36) -> broad
+                else -> 0.0
+            }
+            if (delta != 0.0 && cursor - lastCue >= 170) {
+                val direction = if (delta < 0) "Left" else "Right"
+                val descriptor = if (abs(near) < 18 && abs(medium) < 30) "Gentle ${direction.lowercase()} curve"
+                    else "$direction bend"
+                output.add(BendCue(cursor, direction, descriptor))
                 lastCue = cursor
             }
-            cursor += 25
+            cursor += 20
         }
         return output
     }

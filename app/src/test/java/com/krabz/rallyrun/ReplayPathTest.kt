@@ -36,4 +36,20 @@ class ReplayPathTest {
         val path = ReplayPath(listOf(RoadPoint(0.0, 0.0), RoadPoint(0.0, 0.0), RoadPoint(0.01, 0.0)))
         assertFalse(path.position(1.0).latitude.isNaN())
     }
+    @Test fun gentleKinkAppearsInDetailedMode() {
+        val path = ReplayPath(listOf(RoadPoint(0.0, 0.0), RoadPoint(0.01, 0.0), RoadPoint(0.0196, 0.002756)))
+        assertTrue(path.cues(true).any { it.message.startsWith("Gentle right") })
+        assertTrue(path.cues(false).isEmpty())
+    }
+    @Test fun broadSmoothCurveAppearsInDetailedMode() {
+        val radius = 600.0
+        val points = (0..60).map { degrees ->
+            val angle = Math.toRadians(degrees.toDouble())
+            RoadPoint(radius * kotlin.math.sin(angle) / 111195.0,
+                radius * (1-kotlin.math.cos(angle)) / 111195.0)
+        }
+        val path = ReplayPath(points)
+        assertTrue(path.cues(true).any { it.direction == "Right" })
+        assertTrue(path.cues(true).size > path.cues(false).size)
+    }
 }

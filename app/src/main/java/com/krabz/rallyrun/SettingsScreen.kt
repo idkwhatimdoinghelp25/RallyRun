@@ -52,7 +52,7 @@ class SettingsScreen(
             (if (android.os.Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0) else 0
         val root = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(look.background)
+            background = look.backdrop()
             setOnApplyWindowInsetsListener { view, insets ->
                 view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
                     insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
@@ -120,6 +120,15 @@ class SettingsScreen(
                 row.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
             }
             content.addView(row)
+            val extra = LinearLayout(host)
+            listOf("Gold" to "#ffca28", "Mint" to "#38efac", "Red" to "#ff344f", "Blue" to "#367dff", "White" to "#f5f7ff").forEach { (name, value) ->
+                extra.addView(text(name, 12f).apply {
+                    gravity = Gravity.CENTER; setTextColor(Color.parseColor(value))
+                    minHeight = dp(48); background = shape(look.surface, prefs.getString(key, default).equals(value, true))
+                    setOnClickListener { set(key, value) }
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(2), dp(8), dp(2), dp(8)) })
+            }
+            content.addView(extra)
         }
         fun action(title: String, subtitle: String, callback: () -> Unit) {
             val card = LinearLayout(host).apply {
@@ -135,10 +144,38 @@ class SettingsScreen(
         }
         section("Appearance", "Choose a look. Your changes are saved automatically.")
         choices("appearance", "dark", listOf("System" to "system", "Dark" to "dark", "Light" to "light"))
+        section("Dashboard style", "Two-tone panels or an original console-inspired wave design. No moving effects while driving.")
+        choices("skin", "solid", listOf("Solid" to "solid", "Two-tone" to "two", "Wave" to "wave"))
+        fun preset(title: String, primary: String, secondary: String, accent: String, skin: String) {
+            action(title, "$primary / $secondary") {
+                prefs.edit().putString("primary", primary).putString("secondary", secondary)
+                    .putString("accent", accent).putString("skin", skin).apply()
+                onChanged(); render()
+            }
+        }
+        preset("Midnight wave", "#101827", "#263961", "#59dfff", "wave")
+        preset("Purple haze wave", "#170e29", "#482c68", "#ff79c6", "wave")
+        preset("Storm teal two-tone", "#0c2026", "#184b50", "#38efac", "two")
+        preset("Red dirt two-tone", "#261917", "#613729", "#ffca28", "two")
+        fun custom(title: String, key: String, current: Int) {
+            action(title, "Colour board · RGB sliders · exact hex code") {
+                ColourEditor(host, title, current) { value ->
+                    val editor = prefs.edit().putString(key, value)
+                    if (key == "primary" || key == "secondary") {
+                        if (prefs.getString("skin", "solid") == "solid") editor.putString("skin", "two")
+                    }
+                    editor.apply(); onChanged(); render()
+                }.show()
+            }
+        }
+        custom("Primary dashboard colour", "primary", look.background)
+        custom("Secondary dashboard colour", "secondary", look.secondary)
         section("Accent colour", "Buttons, highlights and selected controls.")
         swatches("accent", "#c8ff4d")
+        custom("Custom accent / hex", "accent", look.accent)
         section("Route colour", "Make the route stand out your way.")
         swatches("route_colour", "#784dff")
+        custom("Custom route / hex", "route_colour", look.route)
         section("Font", "Built-in fonts. No downloads or accounts.")
         choices("font", "sans-serif", listOf("Clean" to "sans-serif", "Condensed" to "sans-serif-condensed", "Mono" to "monospace"))
         section("Distance", "Used in route summaries and replay cues.")
@@ -155,7 +192,9 @@ class SettingsScreen(
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
         }
         content.addView(units)
-        section("Replay audio", "Optional spoken bend cues during simulation only.")
+        section("Bend detail", "Detailed includes gentler curves. Map shape is approximate, not a road survey or speed rating.")
+        choices("bend_detail", "detailed", listOf("Balanced" to "balanced", "Detailed" to "detailed"))
+        section("Replay audio", "Optional spoken bend and route instructions during simulation only. Music is ducked while speech plays.")
         val voice = Switch(host).apply {
             text = "Speak replay cues"
             textSize = 16f
@@ -169,7 +208,7 @@ class SettingsScreen(
         section("Start location", "Your current location is used by default.")
         action("Use my location", "Request permission or return to your GPS start.") { dismiss(); onGpsStart() }
         action("Set a manual start", "Use the centre of the map instead of GPS.") { dismiss(); onManualStart() }
-        content.addView(text("RallyRun Preview · 0.3\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
+        content.addView(text("RallyRun Preview · 0.4\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
             setPadding(0, dp(24), 0, dp(10))
         })
         scroll = ScrollView(host).apply { addView(content); isFillViewport = true }

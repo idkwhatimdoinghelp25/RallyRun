@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.ComponentName
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -22,6 +25,13 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import org.json.JSONObject
+import org.json.JSONArray
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -69,6 +79,7 @@ class MainActivity : Activity(), LocationListener {
     private var routeDistance: Double? = null
     private var routeSeconds = 0.0
     private var routePoints = listOf<Point>()
+    private var routeInstructions = listOf<BendCue>()
     private val appearance get() = Appearance(this)
     private val ink get() = appearance.background
     private val panel get() = appearance.surface
@@ -81,6 +92,15 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var replayButton: Button
     private lateinit var bottomPanel: View
     private var lastFixNanos = 0L
+    private var music: MediaController? = null
+    private var musicFuture: ListenableFuture<MediaController>? = null
+    private var musicScreen: MusicScreen? = null
+    private lateinit var musicRow: View
+    private lateinit var musicTitle: TextView
+    private lateinit var musicPlay: Button
+    private val musicListener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) { refreshMusic() }
+    }
 
     private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()
     private fun rounded(colour: Int, radius: Int = 22, border: Boolean = false) = GradientDrawable().apply {
@@ -107,7 +127,7 @@ class MainActivity : Activity(), LocationListener {
         }
         when (role) {
             "root" -> view.setBackgroundColor(look.background)
-            "card" -> view.background = rounded(look.background, 24, true)
+            "card" -> view.background = look.backdrop(dp(24).toFloat())
             "surface" -> view.background = rounded(look.surface, 16)
             "button" -> view.background = rounded(look.button, 15)
             "primary" -> view.background = rounded(look.accent, 16)
@@ -184,11 +204,15 @@ class MainActivity : Activity(), LocationListener {
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
             letterSpacing = 0.09f
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        brand.addView(themed(label("ROAD MODE", 10f).apply {
+        brand.addView(themed(label("♫ MUSIC", 11f).apply {
             setTextColor(accent)
             letterSpacing = 0.12f
             setPadding(dp(10), dp(6), dp(10), dp(6))
             background = rounded(Color.rgb(39, 49, 27), 10)
+            minHeight = dp(44); gravity = Gravity.CENTER
+            contentDescription = "Open local music player"
+            isFocusable = true
+            setOnClickListener { showMusic() }
         }, "chip"))
         top.addView(brand)
         top.addView(themed(label("Less scrolling. More exploring.", 12f).apply {
@@ -223,6 +247,22 @@ class MainActivity : Activity(), LocationListener {
             background = rounded(accent, 12)
         }, "primary"), LinearLayout.LayoutParams(dp(54), dp(40)))
         top.addView(searchRow, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+        val nowPlaying = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
+        musicRow = nowPlaying
+        musicTitle = themed(label("", 12f), "muted").apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener { showMusic() }
+        }
+        nowPlaying.addView(musicTitle, LinearLayout.LayoutParams(0, dp(44), 1f))
+        musicPlay = button("Play") {
+            music?.let { player -> if (player.isPlaying) player.pause() else {
+                if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(0)
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                player.play()
+            } }
+        }
+        nowPlaying.addView(musicPlay, LinearLayout.LayoutParams(dp(72), dp(42)))
+        top.addView(nowPlaying)
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(14), dp(12), dp(14), 0)
         })
@@ -291,6 +331,7 @@ class MainActivity : Activity(), LocationListener {
         setContentView(root)
         root.requestFocus()
         applyAppearance()
+        connectMusic()
         root.requestApplyInsets()
         mapView.getMapAsync { ready ->
             map = ready
@@ -382,6 +423,7 @@ class MainActivity : Activity(), LocationListener {
         routeRevision++
         routeDistance = null
         routePoints = emptyList()
+        routeInstructions = emptyList()
         replayButton.visibility = View.GONE
         map?.style?.getSourceAs<GeoJsonSource>("route")
             ?.setGeoJson(LineString.fromLngLats(emptyList<Point>()))
@@ -449,12 +491,12 @@ class MainActivity : Activity(), LocationListener {
         worker.execute {
             try {
                 val coordinates = "${from.longitude},${from.latitude};${to.longitude},${to.latitude}"
-                val connection = URL("https://router.project-osrm.org/route/v1/driving/$coordinates?overview=full&geometries=geojson&steps=false")
+                val connection = URL("https://router.project-osrm.org/route/v1/driving/$coordinates?overview=full&geometries=geojson&steps=true")
                     .openConnection() as HttpURLConnection
                 val body = try {
                     connection.connectTimeout = 15000
                     connection.readTimeout = 20000
-                    connection.setRequestProperty("User-Agent", "RallyRun/0.1 (Android prototype)")
+                    connection.setRequestProperty("User-Agent", "RallyRun/0.4 (Android prototype)")
                     check(connection.responseCode == 200) { "Routing service unavailable." }
                     connection.inputStream.bufferedReader().use { reader ->
                         val buffer = CharArray(8192)
@@ -477,9 +519,11 @@ class MainActivity : Activity(), LocationListener {
                     Point.fromLngLat(pair.getDouble(0), pair.getDouble(1))
                 }
                 check(points.size >= 2) { "No route geometry returned." }
+                val instructions = RouteInstructions.parse(route, ReplayPath(points.map { RoadPoint(it.latitude(), it.longitude()) }))
                 main.post {
                     if (!isDestroyed && revision == routeRevision) {
                         routePoints = points
+                        routeInstructions = instructions
                         routeDistance = route.getDouble("distance")
                         routeSeconds = route.getDouble("duration")
                         replayButton.visibility = View.VISIBLE
@@ -500,6 +544,102 @@ class MainActivity : Activity(), LocationListener {
     private fun distanceLabel(metres: Double): String = if (preferences.getBoolean("imperial", false))
         String.format(Locale.getDefault(), "%.1f mi", metres / 1609.344)
         else String.format(Locale.getDefault(), "%.1f km", metres / 1000)
+
+    private fun connectMusic() {
+        if (musicFuture != null || isDestroyed) return
+        val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, MusicService::class.java))).buildAsync()
+        musicFuture = future
+        future.addListener({
+            if (!isDestroyed) {
+                try {
+                    val player = future.get()
+                    music = player
+                    player.addListener(musicListener)
+                    if (player.mediaItemCount == 0) {
+                        val saved = JSONArray(preferences.getString("music_queue", "[]") ?: "[]")
+                        val items = (0 until saved.length().coerceAtMost(1000)).mapNotNull { index ->
+                            val entry = saved.getJSONObject(index)
+                            val uri = Uri.parse(entry.getString("uri"))
+                            if (uri.scheme != "content") null else MediaItem.Builder().setMediaId(uri.toString()).setUri(uri)
+                                .setMediaMetadata(MediaMetadata.Builder().setTitle(entry.optString("title", "Local track")).build()).build()
+                        }
+                        if (items.isNotEmpty()) {
+                            player.setMediaItems(items)
+                            // Restore the queue, but never auto-play on app launch.
+                        }
+                    }
+                    refreshMusic()
+                } catch (_: Exception) {
+                    musicFuture = null
+                    Toast.makeText(this, "Music player couldn't connect. Tap Music to retry.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, java.util.concurrent.Executor { main.post(it) })
+    }
+    private fun refreshMusic() {
+        val player = music ?: return
+        musicRow.visibility = if (player.mediaItemCount > 0) View.VISIBLE else View.GONE
+        musicTitle.text = player.playerError?.let { "File unavailable — tap Music" }
+            ?: player.mediaMetadata.title ?: "Local music"
+        musicPlay.text = if (player.isPlaying) "Pause" else "Play"
+    }
+    private fun showMusic() {
+        hideKeyboard()
+        val player = music
+        if (player == null) {
+            connectMusic()
+            Toast.makeText(this, "Music is starting. Tap Music again in a moment.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        musicScreen?.dismiss()
+        musicScreen = MusicScreen(this, player) { chooseMusic() }.also { it.show() }
+    }
+    private fun chooseMusic() {
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "audio/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }, 50)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "No Android file picker is available on this device.", Toast.LENGTH_LONG).show()
+        }
+    }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 50 || resultCode != RESULT_OK || data == null) return
+        val player = music ?: return
+        val clip = data.clipData
+        val uris = if (clip != null) (0 until clip.itemCount.coerceAtMost(1000)).map { clip.getItemAt(it).uri }
+            else listOfNotNull(data.data)
+        val existing = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toMutableSet()
+        val items = mutableListOf<MediaItem>()
+        for (uri in uris) {
+            if (uri.scheme != "content" || uri.toString() in existing || existing.size >= 1000) continue
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) { /* Some providers grant session-only access. */ }
+            val title = try {
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                } ?: "Local track"
+            } catch (_: Exception) { "Local track" }
+            items.add(MediaItem.Builder().setMediaId(uri.toString()).setUri(uri)
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(title.take(250)).build()).build())
+            existing.add(uri.toString())
+        }
+        player.addMediaItems(items)
+        val saved = JSONArray()
+        for (index in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(index)
+            saved.put(JSONObject().put("uri", item.mediaId).put("title", item.mediaMetadata.title?.toString() ?: "Local track"))
+        }
+        preferences.edit().putString("music_queue", saved.toString()).apply()
+        refreshMusic()
+        Toast.makeText(this, "${items.size} tracks added. Press Play when ready.", Toast.LENGTH_SHORT).show()
+    }
 
     private fun hasLocationPermission() =
         checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -594,6 +734,8 @@ class MainActivity : Activity(), LocationListener {
         if (routePoints.size < 2 || replay != null || busy) return
         hideKeyboard()
         val snapshot = routePoints.map { RoadPoint(it.latitude(), it.longitude()) }
+        val instructions = routeInstructions.toList()
+        val detailed = preferences.getString("bend_detail", "detailed") == "detailed"
         val revision = routeRevision
         replayButton.isEnabled = false
         replayButton.text = "Preparing replay…"
@@ -601,7 +743,7 @@ class MainActivity : Activity(), LocationListener {
             try {
                 val path = ReplayPath(snapshot)
                 check(path.length > 0) { "This route has no length." }
-                val cues = path.cues()
+                val cues = RouteInstructions.combine(path.cues(detailed), instructions)
                 main.post {
                     if (!isDestroyed && foreground && revision == routeRevision) {
                         val camera = map?.cameraPosition
@@ -699,6 +841,10 @@ class MainActivity : Activity(), LocationListener {
     override fun onDestroy() {
         settingsScreen?.dismiss()
         replay?.dismiss()
+        musicScreen?.dismiss()
+        music?.removeListener(musicListener)
+        musicFuture?.let { MediaController.releaseFuture(it) }
+        music = null
         worker.shutdownNow()
         mapView.onDestroy()
         super.onDestroy()

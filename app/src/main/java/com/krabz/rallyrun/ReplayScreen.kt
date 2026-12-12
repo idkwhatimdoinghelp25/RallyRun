@@ -8,6 +8,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.media.AudioManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.os.Build
 import android.view.Gravity
 import android.view.Window
 import android.view.WindowManager
@@ -30,6 +35,27 @@ class ReplayScreen(
     private var spokenCue = -1
     private var speech: TextToSpeech? = null
     private var speechReady = false
+    private val audio by lazy { host.getSystemService(Activity.AUDIO_SERVICE) as AudioManager }
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change < 0) speech?.stop()
+    }
+    private var focusRequest: AudioFocusRequest? = null
+    private val speechAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    private fun releaseFocus() {
+        if (Build.VERSION.SDK_INT >= 26) focusRequest?.let { audio.abandonAudioFocusRequest(it) }
+        else audio.abandonAudioFocus(focusListener)
+        focusRequest = null
+    }
+    private fun requestFocus(): Boolean {
+        val result = if (Build.VERSION.SDK_INT >= 26) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(speechAttributes).setOnAudioFocusChangeListener(focusListener).build()
+            focusRequest = request
+            audio.requestAudioFocus(request)
+        } else audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
     private lateinit var cueText: TextView
     private lateinit var progress: SeekBar
     private lateinit var progressText: TextView
@@ -71,15 +97,12 @@ class ReplayScreen(
         val content = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(18), dp(22), dp(24))
-            background = GradientDrawable().apply {
-                setColor(look.background); cornerRadius = dp(26).toFloat()
-                setStroke(dp(1), look.border)
-            }
+            background = look.backdrop(dp(26).toFloat())
         }
         content.addView(label("ROUTE REPLAY · SIMULATION", 12f).apply { setTextColor(look.accent) })
         cueText = label("Ready to explore", 24f)
         content.addView(cueText)
-        content.addView(label("Map-geometry cues only. May include junctions; not live navigation or safe-speed advice.", 12f).apply {
+        content.addView(label("Route instructions + estimated bend cues. Simulation only; not live navigation or safe-speed advice.", 12f).apply {
             setTextColor(look.muted)
         })
         progress = SeekBar(host).apply {
@@ -93,6 +116,7 @@ class ReplayScreen(
                         metres = path.length * value / 1000.0
                         spokenCue = -1
                         speech?.stop()
+                        releaseFocus()
                         update()
                     }
                 }
@@ -110,7 +134,7 @@ class ReplayScreen(
             play.text = if (playing) "Pause" else "Play"
             handler.removeCallbacks(tick)
             if (playing) { tickAt = SystemClock.elapsedRealtime(); handler.post(tick) }
-            else speech?.stop()
+            else { speech?.stop(); releaseFocus() }
         }
         row.addView(play, LinearLayout.LayoutParams(0, dp(52), 1f))
         row.addView(button("5×") {
@@ -127,6 +151,13 @@ class ReplayScreen(
             speech = TextToSpeech(host) { result ->
                 speechReady = result == TextToSpeech.SUCCESS
                 if (speechReady) {
+                    speech?.setAudioAttributes(speechAttributes)
+                    speech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(id: String?) {}
+                        override fun onDone(id: String?) { handler.post { releaseFocus() } }
+                        @Deprecated("Deprecated Android API")
+                        override fun onError(id: String?) { handler.post { releaseFocus() } }
+                    })
                     val language = speech?.setLanguage(Locale.getDefault())
                     speechReady = language != TextToSpeech.LANG_MISSING_DATA && language != TextToSpeech.LANG_NOT_SUPPORTED
                 }
@@ -144,16 +175,21 @@ class ReplayScreen(
         fun distance(value: Double) = if (imperial)
             String.format(Locale.getDefault(), "%.1f mi", value / 1609.344)
             else String.format(Locale.getDefault(), "%.1f km", value / 1000)
-        progressText.text = "${distance(metres)} / ${distance(path.length)} · ${cues.size} geometry cues · $multiplier× replay"
+        progressText.text = "${distance(metres)} / ${distance(path.length)} · ${cues.size} cues · $multiplier× replay"
+        val ahead = (next?.distance ?: metres) - metres
+        val aheadLabel = if (ahead >= if (imperial) 1609.344 else 1000.0) distance(ahead)
+            else if (imperial) "${((ahead * 3.28084 / 10).toInt() * 10).coerceAtLeast(10)} ft"
+            else "${((ahead / 10).toInt() * 10).coerceAtLeast(10)} m"
         cueText.text = when {
             metres >= path.length -> "Replay complete"
             next == null -> "Continue to destination"
-            imperial -> "${next.direction} ahead · ${((next.distance - metres) * 3.28084 / 10).toInt() * 10} ft"
-            else -> "${next.direction} ahead · ${((next.distance - metres) / 10).toInt() * 10} m"
+            ahead > 800 -> "Road continues · next cue in $aheadLabel"
+            else -> "${next.message} · $aheadLabel"
         }
-        if (playing && next != null && next.distance - metres < 180 && nextIndex != spokenCue && speechReady) {
+        if (playing && next != null && ahead < 180 && nextIndex != spokenCue && speechReady && requestFocus()) {
             spokenCue = nextIndex
-            speech?.speak("${next.direction} ahead", TextToSpeech.QUEUE_FLUSH, null, "replay-$nextIndex")
+            val result = speech?.speak(next.message, TextToSpeech.QUEUE_FLUSH, null, "replay-$nextIndex")
+            if (result != TextToSpeech.SUCCESS) releaseFocus()
         }
     }
 
@@ -161,6 +197,7 @@ class ReplayScreen(
         playing = false
         handler.removeCallbacksAndMessages(null)
         speech?.stop(); speech?.shutdown(); speech = null
+        releaseFocus()
         super.dismiss()
     }
 }

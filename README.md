@@ -1,7 +1,7 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.3 installs as **RallyRun Preview**, app ID `com.krabz.rallyrun.preview`,
+Version 0.4 installs as **RallyRun Preview**, app ID `com.krabz.rallyrun.preview`,
 alongside the original prototype without removing it or its data.
 
 ## Install
@@ -14,6 +14,10 @@ This is a DEBUG build, not a production release. The repository's
 `ANDROID_DEBUG_KEYSTORE_BASE64` Actions secret supplies a consistent test signing
 identity for preview builds. Never commit or publish that key. If building a fork,
 configure your own key; otherwise clean CI runners may sign incompatible updates.
+CI now fails if that key is absent and selects its path explicitly in Gradle.
+Each build includes a `build-compatibility.txt` comparison with debug4/debug5
+while their artifacts remain available. Do not uninstall an existing app just
+because an update fails: preserve its notes/settings and check compatibility first.
 
 ## What works in this milestone
 - Full-screen MapLibre map with charcoal floating panels, lime controls, purple
@@ -27,13 +31,26 @@ configure your own key; otherwise clean CI runners may sign incompatible updates
 - Foreground GPS location with opt-in follow mode; stop tracking in the background.
 - Metric/imperial display preference, locally saved trip notes, Android share sheet.
 - Full-screen, scrollable settings, with separate sections instead of nested alerts.
-- Dark/light/system appearance, recoloured night map, five accent and route colours,
+- Dark/light/system appearance, recoloured night map, ten accent and route colours,
   and three built-in UI font families. Preferences persist; appearance changes do
   not restart the activity or discard the currently loaded route. Map label fonts
   stay defined by the map style.
+- Two-tone and original console-inspired static wave dashboard presets, independently
+  editable primary/secondary colours, colour spectrum, RGB sliders and exact opaque
+  `#RRGGBB` / `#FFRRGGBB` input for dashboard, accent and route colours.
+- Local audio through Android's document picker (multi-select), with Media3 play/pause,
+  previous/next, seeking, an on-map mini player, background music and Android media
+  controls. Only selected file URIs/titles are saved locally; no library-wide storage
+  permission or audio upload. The queue is restored without auto-playing on launch.
+  Moved/deleted files or providers without persistent access may need reselecting.
 - Route replay after a successful preview: play/pause, seek, 1×/5×/20× virtual playback,
-  moving simulated marker, and left/right geometry cues. Optional replay-only speech
+  moving simulated marker, multi-scale gentle/broad bend cues, selectable Balanced/
+  Detailed sensitivity, and routing-engine maneuver instructions. Roundabout exit
+  numbers are used only when provided by the router, never guessed from geometry.
+  Geometry cues are suppressed near maneuver/roundabout instructions. Far-away
+  cues display as 'Road continues' rather than an imminent turn. Optional replay-only speech
   uses the device's installed TTS engine (availability/network use vary by engine).
+  Speech requests transient audio focus so music can duck during instructions.
   Replay closes when the app is backgrounded and does not create GPS trip recordings.
 
 **Not yet implemented:** live turn-by-turn navigation, live corner callouts, rerouting,
@@ -54,6 +71,15 @@ lets us inspect and test geometry before implementing any live guidance.
 5. Tap Replay route; play, pause, seek, and change playback multiplier, then close.
 6. Optionally enable replay speech in Settings; availability depends on installed TTS.
 7. Background during replay: playback/audio should stop. No live navigation is provided.
+8. While parked, tap Music, add local MP3s, play/pause/skip/seek and lock the screen.
+   Music should continue; unplugging wired headphones should pause playback. Check
+   Bluetooth/media controls and audio ducking during spoken replay on the device.
+9. Try each dashboard preset and exact hex/RGB values; check readable text after restart.
+10. Preview a route through a known roundabout and verify the exit count against the map;
+    unknown exit metadata must say unavailable, not invent a count.
+
+The supplied landscape car artwork is not bundled yet: the original image file
+is needed in the repository before implementing a faithful splash/icon treatment.
 
 ## Network and privacy
 Internet is currently required. Map style/tiles use OpenFreeMap
@@ -67,6 +93,8 @@ Location tracking runs only while this screen is in the foreground, after
 permission is granted. Approximate location is supported but may affect routing.
 Location is kept in memory; only a trip note explicitly saved by the user is
 stored locally. Sharing opens the system share sheet and requires user action.
+Selected music stays on the device. Android document providers and TTS engines
+may have their own network behavior; prefer local storage and an installed offline voice.
 No analytics, accounts, model API calls or embedded API credentials.
 
 Before public release: review current provider terms/attribution, use an
