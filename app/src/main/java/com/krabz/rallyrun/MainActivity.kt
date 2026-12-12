@@ -71,6 +71,10 @@ class MainActivity : Activity(), LocationListener {
     private var statsScreen: StatsScreen? = null
     private var statsPickerTrip: String? = null
     private var statsPickerCover = false
+    private var profileScreen: ProfileScreen? = null
+    private var personalPickerKind = 0
+    private var personalPickerCar: String? = null
+    private val personalWorker = Executors.newSingleThreadExecutor()
     private var tripActionDialog: AlertDialog? = null
     private var lastTripCheckpoint = 0L
     private val main = Handler(Looper.getMainLooper())
@@ -213,6 +217,8 @@ class MainActivity : Activity(), LocationListener {
         super.onCreate(savedInstanceState)
         statsPickerTrip=savedInstanceState?.getString("stats_picker_trip")
         statsPickerCover=savedInstanceState?.getBoolean("stats_picker_cover",false) ?: false
+        personalPickerKind=savedInstanceState?.getInt("personal_picker_kind",0) ?: 0
+        personalPickerCar=savedInstanceState?.getString("personal_picker_car")
         try {
             val state = TripStore(this).read()
             activeTrip = state.active?.let { TripRecorder(it) }; pendingTrip = state.pending
@@ -393,7 +399,7 @@ class MainActivity : Activity(), LocationListener {
             if (following) locate()
         }
         addControl(followButton)
-        addControl(button("Stats") { showStats() })
+        addControl(button("Profile") { showProfile() })
         addControl(button("Settings") { settings() }, true)
         bottom.addView(controls)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
@@ -887,6 +893,14 @@ class MainActivity : Activity(), LocationListener {
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (PersonalMedia.accepts(requestCode)) {
+            if (requestCode != personalPickerKind) {
+                Toast.makeText(this,"Open Profile and choose the file again. Nothing was changed.",Toast.LENGTH_LONG).show();return
+            }
+            if (resultCode == RESULT_OK && data != null) acceptPersonalMedia(data,requestCode)
+            else { showPersonalResult(personalPickerCar);personalPickerKind=0;personalPickerCar=null }
+            return
+        }
         if (resultCode != RESULT_OK || data == null) {
             if (requestCode == 61 || requestCode == 62) statsPickerTrip?.let { id ->
                 if (statsScreen?.isShowing == true) statsScreen?.mediaUpdated(id)
@@ -1125,7 +1139,7 @@ class MainActivity : Activity(), LocationListener {
                 .setNegativeButton("Cancel",null).setPositiveButton("Location settings") { _,_ -> startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.show();return
         }
         tripActionDialog = AlertDialog.Builder(this).setTitle("Start this trip?")
-            .setMessage("Record actual GPS distance and speed estimates—not the preview or replay. The screen stays awake. Start and end while parked.\n\nRecording pauses when the app is backgrounded or the screen locks. Background time is excluded; GPS gaps aren't filled in. There is no live turn-by-turn navigation.\n\nA recovery summary is checkpointed privately on this phone about every 10 seconds; no GPS track is saved or uploaded. At the end choose Save to Stats or Don't save. No safety score can be inferred from GPS alone.")
+            .setMessage("Record actual GPS distance and speed estimates—not the preview or replay. The screen stays awake. Start and end while parked.\n\nRecording pauses when the app is backgrounded or the screen locks. Background time is excluded; GPS gaps aren't filled in. There is no live turn-by-turn navigation.\n\nA recovery summary is checkpointed privately on this phone about every 10 seconds; no GPS track is saved or uploaded. At the end choose Save to Trips or Don't save. No safety score can be inferred from GPS alone.")
             .setNegativeButton("Cancel",null).setPositiveButton("Start trip") { _,_ ->
                 val now = android.os.SystemClock.elapsedRealtime()
                 val summary = TripSummary(java.util.UUID.randomUUID().toString(),destinationName.take(120),System.currentTimeMillis())
@@ -1144,8 +1158,8 @@ class MainActivity : Activity(), LocationListener {
         if (!trip.carAsked) { askTripCar(trip);return }
         val dialog = AlertDialog.Builder(this).setTitle("Trip complete")
             .setView(StatsText.content(this,StatsText.detail(trip,preferences.getBoolean("imperial",false))))
-            .setMessage("Save this summary to your local Stats page? It isn't an online post.")
-            .setCancelable(false).setPositiveButton("Save to Stats",null).setNegativeButton("Don't save",null).create()
+            .setMessage("Save this summary to Profile → Trips? It isn't an online post.")
+            .setCancelable(false).setPositiveButton("Save to Trips",null).setNegativeButton("Don't save",null).create()
         summaryDialog = dialog
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -1156,7 +1170,7 @@ class MainActivity : Activity(), LocationListener {
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
                 try {
                     TripStore(this).discardPending();pendingTrip = null;dialog.dismiss();updateTripUi()
-                    Toast.makeText(this,"This trip was not saved to Stats. Earlier saved trips are unchanged.",Toast.LENGTH_LONG).show()
+                    Toast.makeText(this,"This trip was not saved to Trips. Earlier saved trips are unchanged.",Toast.LENGTH_LONG).show()
                 } catch (e: Exception) { Toast.makeText(this,e.message ?: "Couldn't discard; summary was kept.",Toast.LENGTH_LONG).show() }
             }
         }
@@ -1165,14 +1179,83 @@ class MainActivity : Activity(), LocationListener {
     private fun showStats() {
         hideKeyboard()
         if (pendingTrip != null) { reviewTrip();return }
+        if (profileScreen?.isShowing != true) showProfile()
         statsScreen?.dismiss()
         statsScreen = StatsScreen(this,::tripMenu,::chooseTripMedia).also { it.show() }
+    }
+    private fun showProfile() {
+        hideKeyboard()
+        if (profileScreen?.isShowing == true) return
+        profileScreen=ProfileScreen(this,::showStats,::choosePersonalMedia).also { it.show() }
+    }
+    private fun showPersonalResult(carId: String?) {
+        if (profileScreen?.isShowing == true) profileScreen?.mediaUpdated(carId)
+        else profileScreen=ProfileScreen(this,::showStats,::choosePersonalMedia,carId).also { it.show() }
+    }
+    private fun choosePersonalMedia(kind: Int, carId: String?) {
+        if (!PersonalMedia.accepts(kind)) return
+        try {
+            val s=PersonalStore(this).read()
+            if (kind == PersonalMedia.CAR_COVER || kind == PersonalMedia.CAR_MEMORIES) {
+                val car=s.cars.firstOrNull { it.id==carId } ?: error("Save your car first.")
+                require(kind != PersonalMedia.CAR_MEMORIES || car.memories.size < PersonalEdits.MAX_MEDIA) { "This car has ${PersonalEdits.MAX_MEDIA} media links. Remove a link to add another; originals aren't deleted." }
+            }
+            personalPickerKind=kind;personalPickerCar=carId
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE);type=if (kind==PersonalMedia.CAR_MEMORIES) "*/*" else "image/*"
+                if (kind==PersonalMedia.CAR_MEMORIES) { putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("image/*","video/*"));putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true) }
+                putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            },kind)
+        } catch (e: Exception) {
+            personalPickerKind=0;personalPickerCar=null
+            Toast.makeText(this,e.message ?: "No document picker is installed.",Toast.LENGTH_LONG).show()
+        }
+    }
+    private fun acceptPersonalMedia(data: Intent, kind: Int) {
+        val carId=personalPickerCar
+        val clip=data.clipData
+        if ((clip?.itemCount ?: 1) > PersonalEdits.MAX_MEDIA) {
+            Toast.makeText(this,"Choose up to ${PersonalEdits.MAX_MEDIA} files. Nothing was linked.",Toast.LENGTH_LONG).show()
+            showPersonalResult(carId);personalPickerKind=0;personalPickerCar=null;return
+        }
+        val uris=(if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)).distinct()
+        personalWorker.execute {
+            val linked=mutableListOf<TripMemory>()
+            for (uri in if (kind==PersonalMedia.CAR_MEMORIES) uris else uris.take(1)) try {
+                if (uri.scheme != "content" || uri.toString().length > 4096) continue
+                val mime=contentResolver.getType(uri) ?: continue
+                if (mime.length > 120 || (!mime.startsWith("image/") && (kind!=PersonalMedia.CAR_MEMORIES || !mime.startsWith("video/")))) continue
+                val grants=contentResolver.persistedUriPermissions
+                if (grants.size >= 450 && grants.none { it.uri==uri && it.isReadPermission }) continue
+                contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val name=contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Car memory"
+                linked.add(TripMemory(uri.toString(),mime,name.take(160)))
+            } catch (_: Exception) { /* Inaccessible originals are never copied or substituted. */ }
+            main.post {
+                if (isDestroyed || isFinishing) return@post
+                try {
+                    require(linked.isNotEmpty()) { "No lasting image/video access was available. The provider may not support it, or Android file grants may be full. Existing links were kept." }
+                    val store=PersonalStore(this)
+                    when (kind) {
+                        PersonalMedia.AVATAR -> store.profile { it.copy(avatar=linked.first().uri) }
+                        PersonalMedia.BANNER -> store.profile { it.copy(banner=linked.first().uri) }
+                        PersonalMedia.CAR_COVER -> store.car(requireNotNull(carId)) { it.copy(cover=linked.first().uri) }
+                        PersonalMedia.CAR_MEMORIES -> store.car(requireNotNull(carId)) { it.copy(memories=PersonalEdits.media(it.memories+linked)) }
+                    }
+                    Toast.makeText(this,"${linked.size} link(s) saved${if (linked.size<uris.size) "; some files were skipped" else ""}. Originals weren't copied or deleted.",Toast.LENGTH_LONG).show()
+                } catch (e: Exception) { Toast.makeText(this,e.message ?: "Couldn't save links. Existing details were kept.",Toast.LENGTH_LONG).show() }
+                showPersonalResult(carId);personalPickerKind=0;personalPickerCar=null
+            }
+        }
     }
     private fun askTripCar(trip: TripSummary) {
         val input=AutoCompleteTextView(this).apply {
             hint="e.g. Subaru Forester · or skip";isSingleLine=true
             filters=arrayOf(android.text.InputFilter.LengthFilter(80));setPadding(dp(20),dp(12),dp(20),dp(12))
-            val cars=try { TripStore(this@MainActivity).read().saved.map { it.car }.filter { it.isNotBlank() }.distinct().takeLast(30) } catch (_: Exception) { emptyList() }
+            val previous=try { TripStore(this@MainActivity).read().saved.map { it.car } } catch (_: Exception) { emptyList() }
+            val garage=try { PersonalStore(this@MainActivity).read().cars.map { it.name.ifBlank { listOfNotNull(it.fields["make"],it.fields["model"]).joinToString(" ") } } } catch (_: Exception) { emptyList() }
+            val cars=(previous+garage).filter { it.isNotBlank() && it.length<=80 }.distinct().takeLast(60)
             setAdapter(ArrayAdapter(this@MainActivity,android.R.layout.simple_dropdown_item_1line,cars));threshold=1
         }
         val dialog=AlertDialog.Builder(this).setTitle("What car were you in?")
@@ -1312,6 +1395,7 @@ class MainActivity : Activity(), LocationListener {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("stats_picker_trip",statsPickerTrip);outState.putBoolean("stats_picker_cover",statsPickerCover)
+        outState.putInt("personal_picker_kind",personalPickerKind);outState.putString("personal_picker_car",personalPickerCar)
         super.onSaveInstanceState(outState);mapView.onSaveInstanceState(outState)
     }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
@@ -1322,7 +1406,7 @@ class MainActivity : Activity(), LocationListener {
         musicBrowser?.dismiss()
         roadScreen?.dismiss()
         cameraDownloadDialog?.dismiss()
-        summaryDialog?.dismiss();statsScreen?.dismiss();tripActionDialog?.dismiss()
+        summaryDialog?.dismiss();statsScreen?.dismiss();profileScreen?.dismiss();tripActionDialog?.dismiss()
         alertTone?.release(); alertTone = null
         music?.removeListener(musicListener)
         musicFuture?.let { MediaController.releaseFuture(it) }
@@ -1330,6 +1414,7 @@ class MainActivity : Activity(), LocationListener {
         worker.shutdownNow()
         musicWorker.shutdownNow()
         roadWorker.shutdownNow()
+        personalWorker.shutdownNow()
         main.removeCallbacksAndMessages(null)
         mapView.onDestroy()
         super.onDestroy()

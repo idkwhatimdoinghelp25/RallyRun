@@ -82,12 +82,12 @@ class StatsScreen(private val host: Activity, private val routeNotes: () -> Unit
         layoutParams=LinearLayout.LayoutParams(-1,dp(height))
     }
     fun refresh() {
-        val root=page("Your roadbook") { dismiss() }
+        val root=page("Trips · Your roadbook") { dismiss() }
         val trips=try { TripStore(host).read().saved.sortedByDescending { it.startedAt } }
-        catch (_: Exception) { root.addView(text("Stats couldn't be read. Existing summaries were left untouched."));setContentView(root);return }
+        catch (_: Exception) { root.addView(text("Trips couldn't be read. Existing summaries were left untouched."));setContentView(root);return }
         val list=ListView(host).apply { divider=null;dividerHeight=dp(12);setPadding(0,0,0,dp(20));clipToPadding=false }
         val heading=column().apply {
-            addView(text("RALLYRUN  /  PRIVATE GARAGE",11f,true).apply { letterSpacing=.12f })
+            addView(text("RALLYRUN  /  PRIVATE ROADBOOK",11f,true).apply { letterSpacing=.12f })
             addView(text("Every drive has a story.",28f))
             addView(text("Summary cards, not full-trip recordings. Nothing is public or uploaded.",13f,true))
             addView(LinearLayout(host).apply {
@@ -118,7 +118,7 @@ class StatsScreen(private val host: Activity, private val routeNotes: () -> Unit
                 })
             }
             addView(text("Drive history",22f).apply { setPadding(0,dp(16),0,dp(8)) })
-            if (trips.isEmpty()) addView(text("Your first card starts here.\nPreview a route → Start trip → End trip → Save to Stats.",16f,true))
+            if (trips.isEmpty()) addView(text("Your first card starts here.\nPreview a route → Start trip → End trip → Save to Trips.",16f,true))
         }
         list.addHeaderView(heading,null,false)
         list.adapter=object : ArrayAdapter<TripSummary>(host,android.R.layout.simple_list_item_1,trips) {

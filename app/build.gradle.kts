@@ -10,8 +10,8 @@ android {
         applicationId = "com.krabz.rallyrun.next"
         minSdk = 23
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.10.0"
+        versionCode = 12
+        versionName = "0.12.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
