@@ -63,6 +63,14 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var destinationText: TextView
     private lateinit var routeButton: Button
     private lateinit var followButton: Button
+    private lateinit var recordTripButton: Button
+    private var activeTrip: TripRecorder? = null
+    private var pendingTrip: TripSummary? = null
+    private var statsError = false
+    private var summaryDialog: AlertDialog? = null
+    private var statsScreen: StatsScreen? = null
+    private var tripActionDialog: AlertDialog? = null
+    private var lastTripCheckpoint = 0L
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val musicWorker = Executors.newSingleThreadExecutor()
@@ -84,6 +92,8 @@ class MainActivity : Activity(), LocationListener {
             if (!foreground) return
             if (System.currentTimeMillis() >= nextRoadExpiry) renderRoadAlerts()
             updateRoadWarning(false)
+            updateTripUi()
+            if (activeTrip != null && android.os.SystemClock.elapsedRealtime()-lastTripCheckpoint >= 10_000) checkpointTrip()
             main.postDelayed(this,5000)
         }
     }
@@ -175,6 +185,7 @@ class MainActivity : Activity(), LocationListener {
             style.getLayerAs<CircleLayer>("replay-dot")?.setProperties(circleColor(accent))
         }
         routeDistance?.let { status.text = "${distanceLabel(it)} · about ${(routeSeconds / 60).toInt()} min\nRoute ready · replay available below." }
+        updateTripUi()
     }
     private fun label(text: String, size: Float = 14f) = TextView(this).apply {
         this.text = text
@@ -198,6 +209,13 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            val state = TripStore(this).read()
+            activeTrip = state.active?.let { TripRecorder(it) }; pendingTrip = state.pending
+        } catch (_: Exception) {
+            statsError = true
+            Toast.makeText(this,"Trip stats couldn't be read. Existing data was left untouched.",Toast.LENGTH_LONG).show()
+        }
         roadPoints = RoadAlertStore(this).all()
         roadWorker.execute {
             val cached = CameraCache(this).read()
@@ -355,6 +373,8 @@ class MainActivity : Activity(), LocationListener {
         })
         replayButton = button("Replay route  ·  simulation") { startReplay() }.apply { visibility = View.GONE }
         bottom.addView(replayButton, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+        recordTripButton = button("Start trip · GPS stats") { tripAction() }.apply { visibility = View.GONE }
+        bottom.addView(recordTripButton,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(8) })
         val controls = LinearLayout(this)
         fun addControl(view: View, last: Boolean = false) {
             controls.addView(view, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
@@ -369,7 +389,7 @@ class MainActivity : Activity(), LocationListener {
             if (following) locate()
         }
         addControl(followButton)
-        addControl(button("Trips") { tripMenu() })
+        addControl(button("Stats") { showStats() })
         addControl(button("Settings") { settings() }, true)
         bottom.addView(controls)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
@@ -614,6 +634,7 @@ class MainActivity : Activity(), LocationListener {
         routePoints = emptyList()
         routeInstructions = emptyList()
         replayButton.visibility = View.GONE
+        updateTripUi()
         map?.style?.getSourceAs<GeoJsonSource>("route")
             ?.setGeoJson(LineString.fromLngLats(emptyList<Point>()))
     }
@@ -716,6 +737,7 @@ class MainActivity : Activity(), LocationListener {
                         routeDistance = route.getDouble("distance")
                         routeSeconds = route.getDouble("duration")
                         replayButton.visibility = View.VISIBLE
+                        updateTripUi()
                         map?.style?.getSourceAs<GeoJsonSource>("route")?.setGeoJson(LineString.fromLngLats(points))
                         val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.latitude(), it.longitude()) }).build()
                         map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, dp(40)))
@@ -929,7 +951,7 @@ class MainActivity : Activity(), LocationListener {
             locations.removeUpdates(this)
             for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
                 if (locations.isProviderEnabled(provider)) {
-                    locations.requestLocationUpdates(provider, 3000L, 5f, this)
+                    locations.requestLocationUpdates(provider, if (activeTrip != null) 1000L else 3000L, if (activeTrip != null) 0f else 5f, this)
                     locations.getLastKnownLocation(provider)?.let {
                         if (android.os.SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < 120_000_000_000L) onLocationChanged(it)
                     }
@@ -940,6 +962,11 @@ class MainActivity : Activity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        if (foreground && !replaying && location.provider == LocationManager.GPS_PROVIDER && location.hasAccuracy()) {
+            activeTrip?.add(TripFix(location.latitude,location.longitude,location.elapsedRealtimeNanos/1_000_000,
+                location.accuracy.toDouble(),if (location.hasSpeed()) location.speed.toDouble() else null,
+                if (android.os.Build.VERSION.SDK_INT >= 26 && location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond.toDouble() else null),android.os.SystemClock.elapsedRealtime())
+        }
         if (location.elapsedRealtimeNanos < lastFixNanos) return
         val first = lastLocation == null
         lastFixNanos = location.elapsedRealtimeNanos
@@ -990,6 +1017,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun startReplay() {
+        if (activeTrip != null) { Toast.makeText(this,"End the real trip before using replay. Simulations never count as driving stats.",Toast.LENGTH_LONG).show();return }
         if (routePoints.size < 2 || replay != null || busy) return
         hideKeyboard()
         val snapshot = routePoints.map { RoadPoint(it.latitude(), it.longitude()) }
@@ -1040,6 +1068,93 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun updateTripUi() {
+        if (!::recordTripButton.isInitialized) return
+        val trip = activeTrip?.summary(android.os.SystemClock.elapsedRealtime())
+        recordTripButton.visibility = if (trip != null || pendingTrip != null || routeDistance != null) View.VISIBLE else View.GONE
+        recordTripButton.text = when {
+            trip != null -> "End trip · ${distanceLabel(trip.metres)} · ${StatsText.duration(trip.durationMs)}"
+            pendingTrip != null -> "Review finished trip"
+            else -> "Start trip · GPS stats"
+        }
+        replayButton.isEnabled = activeTrip == null
+    }
+    private fun checkpointTrip() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val trip = activeTrip?.summary(now) ?: return
+        try { TripStore(this).checkpoint(trip) }
+        catch (_: Exception) { Toast.makeText(this,"Trip checkpoint couldn't be saved. Recording is still in memory; keep the app open and end/review when parked.",Toast.LENGTH_LONG).show() }
+        lastTripCheckpoint = now
+    }
+    private fun tripAction() {
+        if (pendingTrip != null) { reviewTrip();return }
+        if (activeTrip != null) {
+            tripActionDialog = AlertDialog.Builder(this).setTitle("End trip?")
+                .setMessage("End GPS recording and review your summary while parked. The planned route can stay on the map.")
+                .setNegativeButton("Keep recording",null).setPositiveButton("End & review") { _,_ ->
+                    val summary = activeTrip?.summary(android.os.SystemClock.elapsedRealtime()) ?: return@setPositiveButton
+                    try { TripStore(this).finish(summary) }
+                    catch (e: Exception) { Toast.makeText(this,e.message ?: "Couldn't save the summary; recording continues.",Toast.LENGTH_LONG).show();return@setPositiveButton }
+                    activeTrip = null; pendingTrip = summary
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    updateTripUi();beginLocation();reviewTrip()
+                }.show()
+            return
+        }
+        if (statsError) { Toast.makeText(this,"Existing stats couldn't be read. Starting a trip is disabled to protect them.",Toast.LENGTH_LONG).show();return }
+        if (routeDistance == null || replaying) { Toast.makeText(this,"Preview a real route first, and close replay.",Toast.LENGTH_LONG).show();return }
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this,"Precise GPS permission is needed for trip stats. Grant it, then tap Start trip again.",Toast.LENGTH_LONG).show()
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION),10);return
+        }
+        if (!locations.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            tripActionDialog = AlertDialog.Builder(this).setTitle("Turn on GPS first")
+                .setMessage("Trip stats need precise satellite location, not network estimates.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Location settings") { _,_ -> startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.show();return
+        }
+        tripActionDialog = AlertDialog.Builder(this).setTitle("Start this trip?")
+            .setMessage("Record actual GPS distance and speed estimates—not the preview or replay. The screen stays awake. Start and end while parked.\n\nRecording pauses when the app is backgrounded or the screen locks. Background time is excluded; GPS gaps aren't filled in. There is no live turn-by-turn navigation.\n\nA recovery summary is checkpointed privately on this phone about every 10 seconds; no GPS track is saved or uploaded. At the end choose Save to Stats or Don't save. No safety score can be inferred from GPS alone.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Start trip") { _,_ ->
+                val now = android.os.SystemClock.elapsedRealtime()
+                val summary = TripSummary(java.util.UUID.randomUUID().toString(),destinationName.take(120),System.currentTimeMillis())
+                try { TripStore(this).checkpoint(summary) }
+                catch (e: Exception) { Toast.makeText(this,e.message ?: "Couldn't start recording.",Toast.LENGTH_LONG).show();return@setPositiveButton }
+                activeTrip = TripRecorder(summary).also { it.resume(now) }
+                lastTripCheckpoint = now
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                beginLocation();updateTripUi()
+                Toast.makeText(this,"Recording trip · waiting for fresh, accurate GPS. Backgrounding pauses recording.",Toast.LENGTH_LONG).show()
+            }.show()
+    }
+    private fun reviewTrip() {
+        if (summaryDialog?.isShowing == true) return
+        val trip = pendingTrip ?: return
+        val dialog = AlertDialog.Builder(this).setTitle("Trip complete")
+            .setView(StatsText.content(this,StatsText.detail(trip,preferences.getBoolean("imperial",false))))
+            .setMessage("Save this summary to your local Stats page? It isn't an online post.")
+            .setCancelable(false).setPositiveButton("Save to Stats",null).setNegativeButton("Don't save",null).create()
+        summaryDialog = dialog
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    TripStore(this).savePending();pendingTrip = null;dialog.dismiss();updateTripUi();showStats()
+                } catch (e: Exception) { Toast.makeText(this,e.message ?: "Save failed; the pending trip was kept.",Toast.LENGTH_LONG).show() }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+                try {
+                    TripStore(this).discardPending();pendingTrip = null;dialog.dismiss();updateTripUi()
+                    Toast.makeText(this,"This trip was not saved to Stats. Earlier saved trips are unchanged.",Toast.LENGTH_LONG).show()
+                } catch (e: Exception) { Toast.makeText(this,e.message ?: "Couldn't discard; summary was kept.",Toast.LENGTH_LONG).show() }
+            }
+        }
+        dialog.show()
+    }
+    private fun showStats() {
+        hideKeyboard()
+        if (pendingTrip != null) { reviewTrip();return }
+        statsScreen?.dismiss()
+        statsScreen = StatsScreen(this,::tripMenu).also { it.show() }
+    }
     private fun tripMenu() {
         hideKeyboard()
         AlertDialog.Builder(this).setTitle("Trip notes")
@@ -1086,10 +1201,18 @@ class MainActivity : Activity(), LocationListener {
             }.setNegativeButton("Cancel", null).show()
     }
 
-    override fun onStart() { super.onStart(); foreground = true; mapView.onStart(); if (startIsGps || preferences.getBoolean("road_alerts_enabled",false)) beginLocation(); main.post(roadTick) }
+    override fun onStart() {
+        super.onStart(); foreground = true; mapView.onStart()
+        activeTrip?.resume(android.os.SystemClock.elapsedRealtime())
+        if (activeTrip != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (startIsGps || activeTrip != null || preferences.getBoolean("road_alerts_enabled",false)) beginLocation()
+        main.post(roadTick)
+        if (pendingTrip != null) main.post { if (!isDestroyed && foreground) reviewTrip() }
+    }
     override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance() }
     override fun onPause() { mapView.onPause(); super.onPause() }
     override fun onStop() {
+        activeTrip?.pause(android.os.SystemClock.elapsedRealtime()); checkpointTrip()
         foreground = false
         main.removeCallbacks(roadTick)
         roadBanner.visibility = View.GONE
@@ -1108,6 +1231,7 @@ class MainActivity : Activity(), LocationListener {
         musicBrowser?.dismiss()
         roadScreen?.dismiss()
         cameraDownloadDialog?.dismiss()
+        summaryDialog?.dismiss();statsScreen?.dismiss();tripActionDialog?.dismiss()
         alertTone?.release(); alertTone = null
         music?.removeListener(musicListener)
         musicFuture?.let { MediaController.releaseFuture(it) }

@@ -1,7 +1,7 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.8 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.9 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
@@ -22,10 +22,39 @@ Each build includes a `build-compatibility.txt` comparison with debug4/debug5
 while their artifacts remain available. Do not uninstall an existing app just
 because an update fails: preserve its notes/settings and check compatibility first.
 Subsequent Next builds must retain the `.next` application ID and repository key.
-CI also compares against debug7/debug8/debug9/debug10 and refuses to publish a known-incompatible Next
-update. Version 0.8 is intended to update those versions, preserving preferences and music folders.
+CI also compares against debug7/debug8/debug9/debug10/debug11 and refuses to publish a known-incompatible Next
+update. Version 0.9 is intended to update those versions, preserving preferences and music folders.
 
 ## What works in this milestone
+- Trip stats: preview a route, then **Start trip · GPS stats**. **End trip** asks
+  for confirmation and opens a summary: measured GPS distance, active-app duration
+  including stops, average speed and a conservative filtered peak speed. Choose
+  **Save to Stats** or **Don't save**. The map's **Stats** button opens saved trips,
+  trip details and totals; old route-note/sharing tools remain available there.
+  This is local saving, not an online post. Sharing opt-in is unrelated: no crew
+  feature or backend is required. No leaderboards, personal locations or GPS tracks
+  are stored/uploaded by the trip recorder. Destination name and aggregate numbers
+  are stored privately on this device only.
+  - Screen stays awake during recording. Background/screen-lock pauses recording
+    and its timer; returning resumes with a new GPS anchor. This is NOT background
+    tracking or turn-by-turn navigation. End only while parked; arrival is not
+    detected automatically. Changing a preview does not reset the active trip.
+  - GPS-provider fixes only: fresh within 10 s, accuracy ≤25 m. Network/replay fixes
+    never count. Distance is estimated from accepted coordinates with a drift
+    threshold; gaps over 15 s and implausible jumps are not joined. Missing GPS,
+    coarse sampling and filtering can undercount distance/average speed. Peak speed
+    needs two consecutive GPS speed readings within 10 s (the lower is used);
+    available speed uncertainty must be ≤3 m/s. Missing speed is not invented.
+    Average is recorded distance divided by foreground duration, including stops
+    and in-app GPS gaps. It is not a moving-only average or certified measurement.
+  - **Overall safety score: Not rated.** GPS alone cannot establish speed-limit
+    compliance, road conditions or safe driving. No fabricated safety percentage.
+  - A small recovery summary is checkpointed about every 10 s and when the app
+    backgrounds, without coordinates. Relaunch recovers the trip or pending end
+    summary; uncheckpointed work may be lost after an abrupt kill. Pending summaries
+    stay private until the user chooses Save or Don't save; only Save adds to Stats.
+    Don't save explicitly discards only that pending trip, never earlier saved trips.
+    Up to 1,000 saved trips; no automatic pruning or deletion. No device testing yet.
 - Full-screen MapLibre map with charcoal floating panels, lime controls, purple
   routes, pan/zoom and visible map attribution.
 - Explicit address/place search using Android's Geocoder (device availability varies).
