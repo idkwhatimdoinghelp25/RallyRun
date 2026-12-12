@@ -31,11 +31,16 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.BackgroundLayer
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import org.maplibre.geojson.FeatureCollection
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -64,23 +69,74 @@ class MainActivity : Activity(), LocationListener {
     private var routeDistance: Double? = null
     private var routeSeconds = 0.0
     private var routePoints = listOf<Point>()
-    private val ink = Color.rgb(14, 18, 24)
-    private val panel = Color.rgb(23, 29, 37)
-    private val accent = Color.rgb(200, 255, 77)
+    private val appearance get() = Appearance(this)
+    private val ink get() = appearance.background
+    private val panel get() = appearance.surface
+    private val accent get() = appearance.accent
+    private val themeViews = linkedMapOf<View, String>()
+    private var lastDark: Boolean? = null
+    private var replay: ReplayScreen? = null
+    private var settingsScreen: SettingsScreen? = null
+    private var replaying = false
+    private lateinit var replayButton: Button
+    private lateinit var bottomPanel: View
     private var lastFixNanos = 0L
 
     private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()
     private fun rounded(colour: Int, radius: Int = 22, border: Boolean = false) = GradientDrawable().apply {
         setColor(colour)
         cornerRadius = dp(radius).toFloat()
-        if (border) setStroke(dp(1), Color.rgb(55, 65, 77))
+        if (border) setStroke(dp(1), appearance.border)
+    }
+    private fun <T : View> themed(view: T, role: String): T {
+        themeViews[view] = role
+        paint(view, role)
+        return view
+    }
+    private fun paint(view: View, role: String) {
+        val look = appearance
+        if (view is TextView) {
+            view.typeface = look.font(view.typeface?.isBold == true)
+            view.setTextColor(when (role) {
+                "primary" -> look.accentText
+                "accent", "chip" -> look.accentInk
+                "muted" -> look.muted
+                else -> look.text
+            })
+            if (view is EditText) view.setHintTextColor(look.muted)
+        }
+        when (role) {
+            "root" -> view.setBackgroundColor(look.background)
+            "card" -> view.background = rounded(look.background, 24, true)
+            "surface" -> view.background = rounded(look.surface, 16)
+            "button" -> view.background = rounded(look.button, 15)
+            "primary" -> view.background = rounded(look.accent, 16)
+            "chip" -> view.background = rounded(look.button, 10)
+        }
+    }
+    private fun applyAppearance() {
+        themeViews.forEach { (view, role) -> paint(view, role) }
+        if (::followButton.isInitialized && following) followButton.setTextColor(appearance.accentInk)
+        window.statusBarColor = ink
+        window.navigationBarColor = ink
+        window.decorView.systemUiVisibility = if (!appearance.dark) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            (if (android.os.Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0) else 0
+        val darkChanged = lastDark != null && lastDark != appearance.dark
+        lastDark = appearance.dark
+        if (darkChanged) loadMapStyle(false)
+        else map?.style?.let { style ->
+            style.getLayerAs<LineLayer>("route-line")?.setProperties(lineColor(appearance.route))
+            style.getLayerAs<CircleLayer>("destination-dot")?.setProperties(circleColor(appearance.route))
+            style.getLayerAs<CircleLayer>("replay-dot")?.setProperties(circleColor(accent))
+        }
+        routeDistance?.let { status.text = "${distanceLabel(it)} · about ${(routeSeconds / 60).toInt()} min\nRoute ready · replay available below." }
     }
     private fun label(text: String, size: Float = 14f) = TextView(this).apply {
         this.text = text
         textSize = size
         setTextColor(Color.rgb(239, 244, 250))
         setPadding(0, dp(4), 0, dp(4))
-    }
+    }.also { themed(it, "text") }
     private fun button(text: String, action: () -> Unit) = Button(this).apply {
         this.text = text
         isAllCaps = false
@@ -93,7 +149,7 @@ class MainActivity : Activity(), LocationListener {
         minimumHeight = 0
         setPadding(dp(10), dp(8), dp(10), dp(8))
         setOnClickListener { action() }
-    }
+    }.also { themed(it, "button") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,6 +159,7 @@ class MainActivity : Activity(), LocationListener {
         window.navigationBarColor = ink
         val root = FrameLayout(this).apply {
             setBackgroundColor(ink)
+            isFocusableInTouchMode = true
             // Avoid Android 15 enforced edge-to-edge obscuring controls.
             setOnApplyWindowInsetsListener { view, insets ->
                 view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
@@ -110,6 +167,7 @@ class MainActivity : Activity(), LocationListener {
                 insets
             }
         }
+        themed(root, "root")
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
         root.addView(mapView, FrameLayout.LayoutParams(-1, -1))
@@ -120,26 +178,28 @@ class MainActivity : Activity(), LocationListener {
             background = rounded(ink, 24, true)
             elevation = dp(8).toFloat()
         }
+        themed(top, "card")
         val brand = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         brand.addView(label("RALLYRUN", 22f).apply {
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
             letterSpacing = 0.09f
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        brand.addView(label("ROAD MODE", 10f).apply {
+        brand.addView(themed(label("ROAD MODE", 10f).apply {
             setTextColor(accent)
             letterSpacing = 0.12f
             setPadding(dp(10), dp(6), dp(10), dp(6))
             background = rounded(Color.rgb(39, 49, 27), 10)
-        })
+        }, "chip"))
         top.addView(brand)
-        top.addView(label("Less scrolling. More exploring.", 12f).apply {
+        top.addView(themed(label("Less scrolling. More exploring.", 12f).apply {
             setTextColor(Color.rgb(154, 168, 184))
-        })
+        }, "muted"))
         val searchRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(panel, 16)
             setPadding(dp(12), 0, dp(6), 0)
         }
+        themed(searchRow, "surface")
         val search = EditText(this).apply {
             hint = "Where are we heading?"
             isSingleLine = true
@@ -156,11 +216,12 @@ class MainActivity : Activity(), LocationListener {
                 } else false
             }
         }
+        themed(search, "text")
         searchRow.addView(search, LinearLayout.LayoutParams(0, dp(52), 1f))
-        searchRow.addView(button("Go") { searchPlace(search.text.toString()) }.apply {
+        searchRow.addView(themed(button("Go") { searchPlace(search.text.toString()) }.apply {
             setTextColor(ink)
             background = rounded(accent, 12)
-        }, LinearLayout.LayoutParams(dp(54), dp(40)))
+        }, "primary"), LinearLayout.LayoutParams(dp(54), dp(40)))
         top.addView(searchRow, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(14), dp(12), dp(14), 0)
@@ -172,15 +233,17 @@ class MainActivity : Activity(), LocationListener {
             background = rounded(ink, 26, true)
             elevation = dp(10).toFloat()
         }
+        bottomPanel = bottom
+        themed(bottom, "card")
         val handle = View(this).apply { background = rounded(Color.rgb(73, 84, 98), 3) }
         bottom.addView(handle, LinearLayout.LayoutParams(dp(34), dp(4)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             bottomMargin = dp(8)
         })
-        bottom.addView(label("YOUR NEXT ROAD", 10f).apply {
+        bottom.addView(themed(label("YOUR NEXT ROAD", 10f).apply {
             setTextColor(accent)
             letterSpacing = 0.15f
-        })
+        }, "accent"))
         destinationText = label("Pick somewhere worth the drive.", 20f).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 2
@@ -191,16 +254,20 @@ class MainActivity : Activity(), LocationListener {
             setTextColor(Color.rgb(170, 184, 199))
             maxLines = 3
         }
+        themed(status, "muted")
         bottom.addView(status)
         routeButton = button("Preview route  →") { previewRoute() }.apply {
             textSize = 16f
             setTextColor(ink)
             background = rounded(accent, 16)
         }
+        themed(routeButton, "primary")
         bottom.addView(routeButton, LinearLayout.LayoutParams(-1, dp(50)).apply {
             topMargin = dp(10)
             bottomMargin = dp(10)
         })
+        replayButton = button("Replay route  ·  simulation") { startReplay() }.apply { visibility = View.GONE }
+        bottom.addView(replayButton, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
         val controls = LinearLayout(this)
         fun addControl(view: View, last: Boolean = false) {
             controls.addView(view, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
@@ -211,7 +278,7 @@ class MainActivity : Activity(), LocationListener {
         followButton = button("Follow: off") {
             following = !following
             followButton.text = if (following) "Follow: on" else "Follow: off"
-            followButton.setTextColor(if (following) accent else Color.WHITE)
+            followButton.setTextColor(if (following) appearance.accentInk else appearance.text)
             if (following) locate()
         }
         addControl(followButton)
@@ -222,6 +289,8 @@ class MainActivity : Activity(), LocationListener {
             setMargins(dp(14), 0, dp(14), dp(12))
         })
         setContentView(root)
+        root.requestFocus()
+        applyAppearance()
         root.requestApplyInsets()
         mapView.getMapAsync { ready ->
             map = ready
@@ -236,20 +305,7 @@ class MainActivity : Activity(), LocationListener {
             bottom.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitOverlays() }
             top.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitOverlays() }
             root.post { fitOverlays() }
-            ready.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")) { style ->
-                style.addSource(GeoJsonSource("route"))
-                style.addLayer(LineLayer("route-line", "route").withProperties(
-                    lineColor("#784dff"), lineWidth(6f)))
-                for ((id, colour) in listOf("start" to "#159957", "destination" to "#784dff", "location" to "#1769e0")) {
-                    style.addSource(GeoJsonSource(id))
-                    style.addLayer(CircleLayer("$id-dot", id).withProperties(
-                        circleRadius(8f), circleColor(colour),
-                        circleStrokeColor("#ffffff"), circleStrokeWidth(2f)))
-                }
-                val initial = lastLocation
-                ready.moveCamera(CameraUpdateFactory.newLatLngZoom(initial ?: LatLng(-25.3, 133.8), if (initial == null) 3.0 else 14.0))
-                renderPoints()
-            }
+            loadMapStyle(true)
             ready.addOnMapLongClickListener { point ->
                 chooseDestination(point, "Pinned destination")
                 true
@@ -266,22 +322,67 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun loadMapStyle(resetCamera: Boolean) {
+        val ready = map ?: return
+        ready.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")) { style ->
+            if (appearance.dark) {
+                // Retain original layer geometry/widths/visibility; recolour the base map.
+                for (layer in style.layers) {
+                    val id = layer.id.lowercase(Locale.ROOT)
+                    when (layer) {
+                        is BackgroundLayer -> layer.setProperties(backgroundColor("#101820"))
+                        is FillLayer -> layer.setProperties(fillColor(when {
+                            "water" in id -> "#142f44"
+                            "park" in id || "wood" in id || "grass" in id -> "#182e29"
+                            "building" in id -> "#2a3542"
+                            else -> "#18212c"
+                        }))
+                        is FillExtrusionLayer -> layer.setProperties(fillExtrusionColor("#2a3542"))
+                        is LineLayer -> layer.setProperties(lineColor(when {
+                            "motorway" in id || "trunk" in id -> "#97744c"
+                            "water" in id -> "#244660"
+                            else -> "#475566"
+                        }))
+                        is SymbolLayer -> layer.setProperties(textColor("#becbd9"), textHaloColor("#101820"), textHaloWidth(1f))
+                    }
+                }
+            }
+            style.addSource(GeoJsonSource("route"))
+            style.addLayer(LineLayer("route-casing", "route").withProperties(
+                lineColor(if (appearance.dark) "#071018" else "#ffffff"), lineWidth(10f)))
+            style.addLayer(LineLayer("route-line", "route").withProperties(lineColor(appearance.route), lineWidth(6f)))
+            for ((id, colour) in listOf("start" to Color.parseColor("#159957"), "destination" to appearance.route,
+                "location" to Color.parseColor("#1769e0"), "replay" to accent)) {
+                style.addSource(GeoJsonSource(id))
+                style.addLayer(CircleLayer("$id-dot", id).withProperties(circleRadius(if (id == "replay") 10f else 8f),
+                    circleColor(colour), circleStrokeColor("#ffffff"), circleStrokeWidth(2f)))
+            }
+            if (resetCamera) {
+                val initial = lastLocation
+                ready.moveCamera(CameraUpdateFactory.newLatLngZoom(initial ?: LatLng(-25.3, 133.8), if (initial == null) 3.0 else 14.0))
+            }
+            if (routePoints.size >= 2) style.getSourceAs<GeoJsonSource>("route")?.setGeoJson(LineString.fromLngLats(routePoints))
+            renderPoints()
+        }
+    }
+
     private fun chooseDestination(point: LatLng, name: String) {
         destination = point
         destinationName = name
         clearRoute()
         destinationText.text = name
-        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
-            .hideSoftInputFromWindow(destinationText.windowToken, 0)
+        hideKeyboard()
         renderPoints()
         status.text = if (lastLocation != null) "From your location · ready to preview."
             else "Waiting for your location. Re-centre to enable it, or use Settings for a manual start."
     }
 
     private fun clearRoute() {
+        replay?.dismiss()
         routeRevision++
         routeDistance = null
         routePoints = emptyList()
+        replayButton.visibility = View.GONE
         map?.style?.getSourceAs<GeoJsonSource>("route")
             ?.setGeoJson(LineString.fromLngLats(emptyList<Point>()))
     }
@@ -297,6 +398,7 @@ class MainActivity : Activity(), LocationListener {
     @Suppress("DEPRECATION")
     private fun searchPlace(query: String) {
         if (query.isBlank() || busy) return
+        hideKeyboard()
         if (!Geocoder.isPresent()) {
             status.text = "No search provider on this device. Long-press the map instead."
             return
@@ -380,10 +482,11 @@ class MainActivity : Activity(), LocationListener {
                         routePoints = points
                         routeDistance = route.getDouble("distance")
                         routeSeconds = route.getDouble("duration")
+                        replayButton.visibility = View.VISIBLE
                         map?.style?.getSourceAs<GeoJsonSource>("route")?.setGeoJson(LineString.fromLngLats(points))
                         val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.latitude(), it.longitude()) }).build()
                         map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, dp(40)))
-                        status.text = "${distanceLabel(routeDistance!!)} · about ${(routeSeconds / 60).toInt()} min\nPreview only — no turn-by-turn or corner guidance yet."
+                        status.text = "${distanceLabel(routeDistance!!)} · about ${(routeSeconds / 60).toInt()} min\nRoute ready · replay available below."
                     }
                 }
             } catch (e: Exception) {
@@ -449,7 +552,7 @@ class MainActivity : Activity(), LocationListener {
             "You're here. Search for your next destination."
             else "From your location · ready to preview."
         renderPoints()
-        if (following || (first && startIsGps)) lastLocation?.let {
+        if (!replaying && (following || (first && startIsGps))) lastLocation?.let {
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 15.0))
         }
     }
@@ -465,33 +568,78 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun settings() {
-        AlertDialog.Builder(this).setTitle("Make it yours")
-            .setItems(arrayOf("Distance units", "Set start at map centre (without GPS)", "Use my location as start")) { _, choice ->
-                when (choice) {
-                    0 -> unitSettings()
-                    1 -> map?.cameraPosition?.target?.let {
-                        startIsGps = false
-                        start = it
-                        clearRoute()
-                        renderPoints()
-                        status.text = "Manual start set. Pick a destination and preview."
-                    }
-                    2 -> locate()
-                }
-            }.setNegativeButton("Done", null).show()
+        hideKeyboard()
+        settingsScreen = SettingsScreen(this, ::applyAppearance, {
+            map?.cameraPosition?.target?.let {
+                startIsGps = false
+                start = it
+                clearRoute()
+                renderPoints()
+                status.text = "Manual start set. Pick a destination and preview."
+            }
+        }, { locate() }).also { screen ->
+            screen.setOnDismissListener { settingsScreen = null }
+            screen.show()
+        }
     }
 
-    private fun unitSettings() {
-        val imperial = preferences.getBoolean("imperial", false)
-        AlertDialog.Builder(this).setTitle("Distance units")
-            .setSingleChoiceItems(arrayOf("Kilometres", "Miles"), if (imperial) 1 else 0) { dialog, index ->
-                preferences.edit().putBoolean("imperial", index == 1).apply()
-                routeDistance?.let { status.text = "${distanceLabel(it)} · about ${(routeSeconds / 60).toInt()} min · preview only" }
-                dialog.dismiss()
-            }.setNegativeButton("Close", null).show()
+    private fun hideKeyboard() {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        currentFocus?.clearFocus()
+        (mapView.parent as? View)?.requestFocus()
+    }
+
+    private fun startReplay() {
+        if (routePoints.size < 2 || replay != null || busy) return
+        hideKeyboard()
+        val snapshot = routePoints.map { RoadPoint(it.latitude(), it.longitude()) }
+        val revision = routeRevision
+        replayButton.isEnabled = false
+        replayButton.text = "Preparing replay…"
+        worker.execute {
+            try {
+                val path = ReplayPath(snapshot)
+                check(path.length > 0) { "This route has no length." }
+                val cues = path.cues()
+                main.post {
+                    if (!isDestroyed && foreground && revision == routeRevision) {
+                        val camera = map?.cameraPosition
+                        replaying = true
+                        bottomPanel.visibility = View.INVISIBLE
+                        replay = ReplayScreen(this, path, cues) { point ->
+                            map?.style?.getSourceAs<GeoJsonSource>("replay")?.setGeoJson(
+                                Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)))
+                            map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(point.latitude, point.longitude), 15.0))
+                        }.also { screen ->
+                            screen.setOnDismissListener {
+                                replaying = false
+                                replay = null
+                                bottomPanel.visibility = View.VISIBLE
+                                if (!isDestroyed) {
+                                    map?.style?.getSourceAs<GeoJsonSource>("replay")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray<Feature>()))
+                                    if (camera != null) map?.moveCamera(CameraUpdateFactory.newCameraPosition(camera))
+                                }
+                            }
+                            screen.show()
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                main.post { if (!isDestroyed) status.text = "Replay unavailable: ${error.message}" }
+            } finally {
+                main.post {
+                    if (!isDestroyed) {
+                        replayButton.isEnabled = true
+                        replayButton.text = "Replay route  ·  simulation"
+                    }
+                }
+            }
+        }
     }
 
     private fun tripMenu() {
+        hideKeyboard()
         AlertDialog.Builder(this).setTitle("Trip notes")
             .setItems(arrayOf("Save this route note", "View saved notes", "Share this route")) { _, index ->
                 when (index) {
@@ -537,10 +685,11 @@ class MainActivity : Activity(), LocationListener {
     }
 
     override fun onStart() { super.onStart(); foreground = true; mapView.onStart(); if (startIsGps) beginLocation() }
-    override fun onResume() { super.onResume(); mapView.onResume() }
+    override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance() }
     override fun onPause() { mapView.onPause(); super.onPause() }
     override fun onStop() {
         foreground = false
+        replay?.dismiss()
         try { locations.removeUpdates(this) } catch (_: SecurityException) { }
         mapView.onStop()
         super.onStop()
@@ -548,6 +697,8 @@ class MainActivity : Activity(), LocationListener {
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onDestroy() {
+        settingsScreen?.dismiss()
+        replay?.dismiss()
         worker.shutdownNow()
         mapView.onDestroy()
         super.onDestroy()

@@ -1,0 +1,182 @@
+package com.krabz.rallyrun
+
+import android.app.Activity
+import android.app.Dialog
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.*
+
+class SettingsScreen(
+    private val host: Activity,
+    private val onChanged: () -> Unit,
+    private val onManualStart: () -> Unit,
+    private val onGpsStart: () -> Unit
+) : Dialog(host, android.R.style.Theme_Material_NoActionBar) {
+    private val prefs = host.getSharedPreferences("rallyrun", Activity.MODE_PRIVATE)
+    private val look get() = Appearance(host)
+    private var scroll: ScrollView? = null
+    private fun dp(n: Int) = (host.resources.displayMetrics.density * n).toInt()
+    private fun shape(colour: Int, selected: Boolean = false) = GradientDrawable().apply {
+        setColor(colour)
+        cornerRadius = dp(16).toFloat()
+        if (selected) setStroke(dp(2), look.accent) else setStroke(dp(1), look.border)
+    }
+    private fun text(value: String, size: Float, muted: Boolean = false) = TextView(host).apply {
+        text = value
+        textSize = size
+        typeface = look.font(size >= 20)
+        setTextColor(if (muted) look.muted else look.text)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        render()
+    }
+
+    private fun set(key: String, value: String) {
+        prefs.edit().putString(key, value).apply()
+        onChanged()
+        render()
+    }
+
+    private fun render() {
+        val y = scroll?.scrollY ?: 0
+        window?.statusBarColor = look.background
+        window?.navigationBarColor = look.background
+        window?.decorView?.systemUiVisibility = if (!look.dark) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            (if (android.os.Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0) else 0
+        val root = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(look.background)
+            setOnApplyWindowInsetsListener { view, insets ->
+                view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                insets
+            }
+        }
+        val heading = LinearLayout(host).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        heading.addView(text("‹  Back", 16f).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(look.text)
+            setOnClickListener { dismiss() }
+        }, LinearLayout.LayoutParams(dp(90), dp(48)))
+        heading.addView(text("Your setup", 23f), LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(heading)
+        val content = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), 0, dp(20), dp(24))
+        }
+        fun section(title: String, description: String) {
+            content.addView(text(title, 20f), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) })
+            content.addView(text(description, 13f, true), LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(5); bottomMargin = dp(12)
+            })
+        }
+        fun choices(key: String, default: String, options: List<Pair<String, String>>) {
+            val row = LinearLayout(host)
+            options.forEachIndexed { index, (name, value) ->
+                val selected = prefs.getString(key, default) == value
+                row.addView(text(name, 14f).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4), dp(10), dp(4), dp(10))
+                    minHeight = dp(52)
+                    background = shape(look.surface, selected)
+                    if (selected) typeface = look.font(true)
+                    setOnClickListener { set(key, value) }
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index < options.lastIndex) rightMargin = dp(8)
+                })
+            }
+            content.addView(row)
+        }
+        fun swatches(key: String, default: String) {
+        val colours = listOf("Lime" to "#c8ff4d", "Ice" to "#59dfff", "Coral" to "#ff866f", "Violet" to "#784dff", "Rose" to "#ff79c6")
+            val row = LinearLayout(host)
+            colours.forEachIndexed { index, (name, value) ->
+                val column = LinearLayout(host).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                }
+                val selected = prefs.getString(key, default).equals(value, true)
+                column.addView(text(if (selected) "✓" else "", 22f).apply {
+                    gravity = Gravity.CENTER
+                    setTextColor(if (value == "#784dff") Color.WHITE else Color.rgb(14, 18, 24))
+                    background = shape(Color.parseColor(value))
+                    contentDescription = "$name${if (selected) ", selected" else ""}"
+                    setOnClickListener { set(key, value) }
+                }, LinearLayout.LayoutParams(dp(46), dp(46)))
+                column.addView(text(name, 11f, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, 0)
+                })
+                row.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            content.addView(row)
+        }
+        fun action(title: String, subtitle: String, callback: () -> Unit) {
+            val card = LinearLayout(host).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                background = shape(look.surface)
+                setOnClickListener { callback() }
+                isFocusable = true
+            }
+            card.addView(text(title, 16f))
+            card.addView(text(subtitle, 12f, true).apply { setPadding(0, dp(4), 0, 0) })
+            content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        section("Appearance", "Choose a look. Your changes are saved automatically.")
+        choices("appearance", "dark", listOf("System" to "system", "Dark" to "dark", "Light" to "light"))
+        section("Accent colour", "Buttons, highlights and selected controls.")
+        swatches("accent", "#c8ff4d")
+        section("Route colour", "Make the route stand out your way.")
+        swatches("route_colour", "#784dff")
+        section("Font", "Built-in fonts. No downloads or accounts.")
+        choices("font", "sans-serif", listOf("Clean" to "sans-serif", "Condensed" to "sans-serif-condensed", "Mono" to "monospace"))
+        section("Distance", "Used in route summaries and replay cues.")
+        val units = LinearLayout(host)
+        listOf("Kilometres" to false, "Miles" to true).forEach { (title, imperial) ->
+            units.addView(text(title, 15f).apply {
+                gravity = Gravity.CENTER
+                minHeight = dp(52)
+                background = shape(look.surface, prefs.getBoolean("imperial", false) == imperial)
+                setOnClickListener {
+                    prefs.edit().putBoolean("imperial", imperial).apply()
+                    onChanged(); render()
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+        }
+        content.addView(units)
+        section("Replay audio", "Optional spoken bend cues during simulation only.")
+        val voice = Switch(host).apply {
+            text = "Speak replay cues"
+            textSize = 16f
+            typeface = look.font()
+            setTextColor(look.text)
+            minHeight = dp(52)
+            isChecked = prefs.getBoolean("replay_voice", false)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("replay_voice", checked).apply() }
+        }
+        content.addView(voice)
+        section("Start location", "Your current location is used by default.")
+        action("Use my location", "Request permission or return to your GPS start.") { dismiss(); onGpsStart() }
+        action("Set a manual start", "Use the centre of the map instead of GPS.") { dismiss(); onManualStart() }
+        content.addView(text("RallyRun Preview · 0.3\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
+            setPadding(0, dp(24), 0, dp(10))
+        })
+        scroll = ScrollView(host).apply { addView(content); isFillViewport = true }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        window?.setLayout(-1, -1)
+        root.requestApplyInsets()
+        scroll?.post { scroll?.scrollTo(0, y) }
+    }
+}

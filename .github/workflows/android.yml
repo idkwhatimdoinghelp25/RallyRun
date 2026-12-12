@@ -31,6 +31,18 @@ jobs:
           fi
       - name: Build and run unit tests
         run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --console=plain
+      - name: Verify test results and APK signature
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          suites = [ET.parse(path).getroot() for path in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')]
+          tests = sum(int(s.get('tests', 0)) for s in suites)
+          failures = sum(int(s.get('failures', 0)) + int(s.get('errors', 0)) for s in suites)
+          print(f'Unit tests: {tests}, failures/errors: {failures}')
+          assert tests > 0 and failures == 0
+          PY
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: RallyRun-debug-${{ github.run_number }}
