@@ -1,7 +1,7 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.9 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.10 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
@@ -22,10 +22,41 @@ Each build includes a `build-compatibility.txt` comparison with debug4/debug5
 while their artifacts remain available. Do not uninstall an existing app just
 because an update fails: preserve its notes/settings and check compatibility first.
 Subsequent Next builds must retain the `.next` application ID and repository key.
-CI also compares against debug7/debug8/debug9/debug10/debug11 and refuses to publish a known-incompatible Next
-update. Version 0.9 is intended to update those versions, preserving preferences and music folders.
+CI also compares against debug7/debug8/debug9/debug10/debug11/debug12 and refuses to publish a known-incompatible Next
+update. Version 0.10 is intended to update those versions, preserving preferences and music folders.
 
 ## What works in this milestone
+- **Your roadbook** redesign of Stats, inspired by a game-history profile rather
+  than a plain measurements list: cover-image drive cards, name, date, car, duration,
+  distance and average/peak speeds; a garage-style total-drives/distance/seat-time
+  header; and a horizontal recent-memories strip. Uses the app's theme/colours/fonts,
+  original RallyRun styling, not Xbox assets. Cards open a drive's details and story.
+  End trip asks **What car were you in?** with suggestions from previous entries
+  or Skip, followed by the existing Save to Stats / Don't save choice.
+  - Saved drives can be renamed, assigned a car and cover image, given notes
+    (up to 8,000 characters), and linked to up to 12 selected photos/videos. Edits
+    change presentation only: measured numbers, trip identity and date stay intact.
+    Car names are free text, not a vehicle database or telemetry integration.
+  - Android's document picker grants read access to chosen originals. The app saves
+    their content-URI references, not copied image/video files; no capture, automatic
+    media recording, uploads or public profiles. Covers are images; memories can
+    be photos/videos and open in an installed viewer. Thumbnails are sampled on
+    workers with an 8 MB in-memory cache, not a persistent disk cache. Video preview
+    thumbnails use Android 10+; older devices show a video placeholder. File-provider
+    support and permissions vary; inaccessible images show a fallback. Moved/deleted
+    originals or revoked permissions can break links and require re-selection.
+    Cover orientation/format display depends on device decoding. The app conservatively
+    stops requesting new persistent grants at 450 total grants (including music).
+    Removing a cover/memory link asks for confirmation and NEVER deletes its original;
+    it does not revoke permissions potentially used by other drives/music.
+  - A multi-hour drive does NOT create a growing GPS log or audio/video recording.
+    Only constant-size running aggregates and a last in-memory position/speed are
+    retained for calculations. There is no raw trip recording to delete afterward.
+    Optional written notes/media references are the only added saved metadata.
+    Earlier summary-only saves remain readable; drafts migrate without becoming
+    saved Stats entries. Existing saved trip measurements are preserved.
+  - This remains local-only. Future online profiles require a backend, access controls,
+    privacy choices and explicit media uploads; local file links aren't public URLs.
 - Trip stats: preview a route, then **Start trip · GPS stats**. **End trip** asks
   for confirmation and opens a summary: measured GPS distance, active-app duration
   including stops, average speed and a conservative filtered peak speed. Choose
