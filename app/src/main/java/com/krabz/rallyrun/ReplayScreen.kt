@@ -102,7 +102,7 @@ class ReplayScreen(
         content.addView(label("ROUTE REPLAY · SIMULATION", 12f).apply { setTextColor(look.accent) })
         cueText = label("Ready to explore", 24f)
         content.addView(cueText)
-        content.addView(label("Route instructions + estimated bend cues. Simulation only; not live navigation or safe-speed advice.", 12f).apply {
+        content.addView(label("Route instructions + estimated bends. No crest/dip, visibility or hazard detection. Simulation only; not live navigation or safe-speed advice.", 12f).apply {
             setTextColor(look.muted)
         })
         progress = SeekBar(host).apply {

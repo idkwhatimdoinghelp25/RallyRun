@@ -35,7 +35,7 @@ if current[1] == 'com.krabz.rallyrun.next':
     print(f'::notice title=Separate Next install::{migration}', flush=True)
 opener = urllib.request.build_opener(NoRedirect)
 incompatible_next = False
-for artifact, name in [(16615936603, 'debug7'), (16613633707, 'debug4'), (16614402416, 'debug5')]:
+for artifact, name in [(16616728473, 'debug8'), (16615936603, 'debug7'), (16613633707, 'debug4'), (16614402416, 'debug5')]:
     try:
         request = urllib.request.Request(
             f'https://api.github.com/repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{artifact}/zip',
@@ -68,7 +68,7 @@ for artifact, name in [(16615936603, 'debug7'), (16613633707, 'debug4'), (166144
         line = f'{name}: signing_key_matches={same_key}; package_matches={same_package}; newer_version={newer}; update_compatible={same_key and same_package and newer}'
         print(f'::notice title=APK upgrade compatibility::{line}', flush=True)
         lines.append(line)
-        if name == 'debug7' and current[1] == 'com.krabz.rallyrun.next' and not (same_key and same_package and newer):
+        if name in ('debug7', 'debug8') and current[1] == 'com.krabz.rallyrun.next' and not (same_key and same_package and newer):
             incompatible_next = True
     except Exception as error:
         line = f'{name}: comparison unavailable ({type(error).__name__}); no compatibility claim'
@@ -80,4 +80,4 @@ report.write_text('\n'.join(lines) + '\n')
 with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
     summary.write('### APK update compatibility\n```text\n' + '\n'.join(lines) + '\n```\n')
 if incompatible_next:
-    raise SystemExit('Refusing to publish a Next APK that cannot update debug7.')
+    raise SystemExit('Refusing to publish a Next APK that cannot update a checked Next baseline.')

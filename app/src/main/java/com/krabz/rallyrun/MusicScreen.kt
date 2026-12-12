@@ -13,7 +13,8 @@ import androidx.media3.session.MediaController
 
 class MusicScreen(private val host: Activity, private val player: MediaController,
     private val chooseFiles: () -> Unit, private val chooseFolder: () -> Unit,
-    private val rescan: () -> Unit, private val scanStatus: () -> String) : Dialog(host) {
+    private val rescan: () -> Unit, private val scanStatus: () -> String,
+    private val browse: () -> Unit) : Dialog(host) {
     private val look = Appearance(host)
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var title: TextView
@@ -112,6 +113,7 @@ class MusicScreen(private val host: Activity, private val player: MediaControlle
         modes.addView(loop, LinearLayout.LayoutParams(0, dp(54), 1f))
         content.addView(modes)
         val options = LinearLayout(host)
+        options.addView(button("Browse") { browse() }, LinearLayout.LayoutParams(0, dp(54), 1f))
         options.addView(button("Files") { chooseFiles() }, LinearLayout.LayoutParams(0, dp(54), 1f))
         options.addView(button("Close") { dismiss() }, LinearLayout.LayoutParams(0, dp(54), 1f))
         content.addView(options)

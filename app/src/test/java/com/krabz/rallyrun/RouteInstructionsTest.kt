@@ -5,6 +5,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RouteInstructionsTest {
+    @Test fun straightOnlyWhenTheRouterActuallySaysSo() {
+        assertEquals("Stay straight",RouteInstructions.describe("continue","straight"))
+        assertEquals("Stay straight at the fork",RouteInstructions.describe("fork","straight"))
+        assertEquals("Stay straight at the junction",RouteInstructions.describe("turn","straight"))
+        assertNull(RouteInstructions.describe("new name","straight"))
+        assertNull(RouteInstructions.describe("continue",""))
+    }
+    @Test fun slightVeersAndForksHaveDistinctWording() {
+        assertEquals("Veer slightly left",RouteInstructions.describe("continue","slight left"))
+        assertEquals("Veer slightly right",RouteInstructions.describe("new name","slight right"))
+        assertEquals("Veer slightly left at the junction",RouteInstructions.describe("turn","slight left"))
+        assertEquals("Keep left at the fork",RouteInstructions.describe("fork","slight left"))
+    }
+    @Test fun keepsMergeAndExitDirections() {
+        assertEquals("Merge left",RouteInstructions.describe("merge","slight left"))
+        assertEquals("Take the exit on the right",RouteInstructions.describe("off ramp","right"))
+        assertEquals("Take the ramp on the left",RouteInstructions.describe("on ramp","left"))
+        assertEquals("Merge ahead",RouteInstructions.describe("merge",""))
+    }
+    @Test fun uTurnIsNotAHairpinOrARightTurn() {
+        assertEquals("Make a U-turn",RouteInstructions.describe("turn","uturn"))
+        val json = JSONObject("""{"distance":100,"legs":[{"steps":[{"distance":100,"maneuver":{"type":"turn","modifier":"uturn"}}]}]}""")
+        val path = ReplayPath(listOf(RoadPoint(0.0,0.0),RoadPoint(0.001,0.0)))
+        assertEquals("Back",RouteInstructions.parse(json,path).single().direction)
+    }
+    @Test fun unknownTerrainAndDirectionDoNotInventNotes() {
+        assertNull(RouteInstructions.describe("crest","straight"))
+        assertNull(RouteInstructions.describe("dip","left"))
+        assertEquals("Junction ahead",RouteInstructions.describe("turn","unexpected"))
+        assertEquals("Fork ahead",RouteInstructions.describe("fork",""))
+    }
+    @Test fun parsesStraightWithoutDefaultingToRight() {
+        val json = JSONObject("""{"distance":100,"legs":[{"steps":[{"distance":100,"maneuver":{"type":"continue","modifier":"straight"}}]}]}""")
+        val path = ReplayPath(listOf(RoadPoint(0.0,0.0),RoadPoint(0.001,0.0)))
+        val cue = RouteInstructions.parse(json,path).single()
+        assertEquals("Stay straight",cue.message)
+        assertEquals("Straight",cue.direction)
+    }
     @Test fun exitOrdinals() {
         assertEquals("Roundabout: take the 1st exit", RoundaboutInstruction.describe(1))
         assertEquals("Roundabout: take the 2nd exit", RoundaboutInstruction.describe(2))

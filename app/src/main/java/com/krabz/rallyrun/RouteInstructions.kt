@@ -13,6 +13,42 @@ object RoundaboutInstruction {
 }
 
 object RouteInstructions {
+    /** Only speak maneuvers actually reported by the router. Never infer vertical terrain or hazards. */
+    fun describe(type: String, modifier: String, exit: Int? = null): String? {
+        val side = when (modifier) {
+            "left", "slight left", "sharp left" -> "left"
+            "right", "slight right", "sharp right" -> "right"
+            else -> null
+        }
+        return when (type) {
+            "roundabout", "rotary", "roundabout turn" -> RoundaboutInstruction.describe(exit)
+            "turn", "end of road" -> when (modifier) {
+                "uturn" -> "Make a U-turn"
+                "straight" -> "Stay straight at the junction"
+                "slight left", "slight right" -> "Veer slightly $side at the junction"
+                "left", "right", "sharp left", "sharp right" -> "Turn $modifier"
+                else -> "Junction ahead"
+            }
+            "fork" -> when {
+                modifier == "straight" -> "Stay straight at the fork"
+                side != null -> "Keep $side at the fork"
+                else -> "Fork ahead"
+            }
+            "continue", "new name" -> when (modifier) {
+                "slight left", "slight right" -> "Veer slightly $side"
+                "uturn" -> "Make a U-turn"
+                "left", "right", "sharp left", "sharp right" -> "Follow the road $modifier"
+                "straight" -> if (type == "continue") "Stay straight" else null
+                else -> null
+            }
+            "merge" -> if (side != null) "Merge $side" else "Merge ahead"
+            "on ramp", "off ramp" -> {
+                val action = if (type == "off ramp") "exit" else "ramp"
+                if (side != null) "Take the $action on the $side" else "${if (type == "off ramp") "Exit" else "Ramp"} ahead"
+            }
+            else -> null
+        }
+    }
     fun parse(route: JSONObject, path: ReplayPath): List<BendCue> {
         val output = mutableListOf<BendCue>()
         val scale = if (route.optDouble("distance", 0.0) > 0) path.length / route.getDouble("distance") else 1.0
@@ -27,16 +63,13 @@ object RouteInstructions {
                 if (maneuver != null) {
                     val type = maneuver.optString("type")
                     val modifier = maneuver.optString("modifier")
-                    val direction = if ("left" in modifier) "Left" else "Right"
-                    val message = when (type) {
-                        "roundabout", "rotary", "roundabout turn" ->
-                            RoundaboutInstruction.describe(maneuver.optInt("exit", 0).takeIf { it > 0 })
-                        "turn", "end of road" -> if (modifier.isNotBlank()) "Turn $modifier" else "Turn ahead"
-                        "fork" -> if (modifier.isNotBlank()) "Keep $modifier at the fork" else "Fork ahead"
-                        "merge" -> "Merge ahead"
-                        "on ramp", "off ramp" -> "${if (type == "off ramp") "Exit" else "Ramp"} ahead"
-                        else -> null
+                    val direction = when {
+                        "left" in modifier -> "Left"
+                        "right" in modifier -> "Right"
+                        modifier == "uturn" -> "Back"
+                        else -> "Straight"
                     }
+                    val message = describe(type, modifier, maneuver.optInt("exit", 0).takeIf { it > 0 })
                     if (message != null) output.add(BendCue(distance, direction, message,
                         if (type in listOf("roundabout", "rotary", "roundabout turn")) "roundabout" else "maneuver",
                         distance + if (type in listOf("roundabout", "rotary", "roundabout turn")) length else 0.0))

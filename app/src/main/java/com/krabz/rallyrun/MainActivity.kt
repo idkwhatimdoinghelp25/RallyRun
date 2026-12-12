@@ -98,6 +98,7 @@ class MainActivity : Activity(), LocationListener {
     private var music: MediaController? = null
     private var musicFuture: ListenableFuture<MediaController>? = null
     private var musicScreen: MusicScreen? = null
+    private var musicBrowser: MusicBrowserScreen? = null
     private lateinit var musicRow: View
     private lateinit var musicTitle: TextView
     private lateinit var musicPlay: Button
@@ -265,6 +266,7 @@ class MainActivity : Activity(), LocationListener {
             } }
         }
         nowPlaying.addView(musicPlay, LinearLayout.LayoutParams(dp(72), dp(42)))
+        nowPlaying.addView(button("Browse") { showMusicBrowser() }, LinearLayout.LayoutParams(dp(80), dp(42)).apply { leftMargin = dp(6) })
         top.addView(nowPlaying)
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(14), dp(12), dp(14), 0)
@@ -596,7 +598,13 @@ class MainActivity : Activity(), LocationListener {
         }
         musicScreen?.dismiss()
         musicScreen = MusicScreen(this, player, ::chooseMusic, ::chooseMusicFolder, ::rescanMusic,
-            { musicScanStatus }).also { it.show() }
+            { musicScanStatus }, ::showMusicBrowser).also { it.show() }
+    }
+    private fun showMusicBrowser() {
+        hideKeyboard()
+        val player = music ?: run { showMusic(); return }
+        musicBrowser?.dismiss()
+        musicBrowser = MusicBrowserScreen(this,player).also { it.show() }
     }
     private fun chooseMusicFolder() {
         if (scanningMusic) { Toast.makeText(this, "Let this scan finish first.", Toast.LENGTH_SHORT).show(); return }
@@ -906,6 +914,7 @@ class MainActivity : Activity(), LocationListener {
         settingsScreen?.dismiss()
         replay?.dismiss()
         musicScreen?.dismiss()
+        musicBrowser?.dismiss()
         music?.removeListener(musicListener)
         musicFuture?.let { MediaController.releaseFuture(it) }
         music = null

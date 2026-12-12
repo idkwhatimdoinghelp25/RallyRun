@@ -1,7 +1,7 @@
 # RallyRun — Android prototype
 
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.5 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.6 installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
@@ -22,8 +22,8 @@ Each build includes a `build-compatibility.txt` comparison with debug4/debug5
 while their artifacts remain available. Do not uninstall an existing app just
 because an update fails: preserve its notes/settings and check compatibility first.
 Subsequent Next builds must retain the `.next` application ID and repository key.
-CI also compares against debug7 and refuses to publish a known-incompatible Next
-update. Version 0.5 is intended to update debug7, preserving its local preferences.
+CI also compares against debug7/debug8 and refuses to publish a known-incompatible Next
+update. Version 0.6 is intended to update debug7/debug8, preserving local preferences and music folders.
 
 ## What works in this milestone
 - Full-screen MapLibre map with charcoal floating panels, lime controls, purple
@@ -61,6 +61,13 @@ update. Version 0.5 is intended to update debug7, preserving its local preferenc
 - Music shuffle/loop controls and reserved Android notification previous/next slots.
   Android enables these actions only when the queue/repeat mode permits skipping;
   a one-song, non-looping queue has no next song. OEM compact layouts can differ.
+- Browse beside the map mini-player's Play/Pause, also available inside Music:
+  alphabetical, scrollable list of the entire current music queue, search by title/
+  filename (case/accent insensitive, all search words required), Clear and song counts.
+  Tap any result to play that actual queue item, not its filtered position. The queue
+  is not replaced/reordered and shuffle stays unchanged. Folder scans refresh an open
+  list. Filtering runs on a worker; older search results are discarded. Files are not
+  uploaded and no additional permissions are requested. Browse while parked.
 - Route replay after a successful preview: play/pause, seek, 1×/5×/20× virtual playback,
   moving simulated marker, multi-scale gentle/broad bend cues, selectable Balanced/
   Detailed sensitivity, and routing-engine maneuver instructions. Roundabout exit
@@ -76,6 +83,12 @@ update. Version 0.5 is intended to update debug7, preserving its local preferenc
   recording or bundled paid/cloud speech provider.
 - Plain/Rally wording, default Rally: 'Easy left', 'Junction, turn right', and 'into'
   for nearby opposite bends. This is wording, not validated 1–6 pace-note grading.
+- Explicit router maneuvers can now say 'Stay straight', 'Veer slightly left/right',
+  'Stay straight at the fork', directional merges/ramps/exits, and U-turns. A road-name
+  change alone does not trigger repeated straight calls. Missing/unknown directions
+  are not defaulted to right. Crests, hills, dips, jumps, don't-cut and visibility/
+  surface hazards are not detected: the route has no verified road-surface elevation
+  or surveyed pace notes. Flat geometry cannot supply a real rally co-driver's notes.
 - Supplied `download (1).jpg` is used for launcher artwork, padded to fit Android
   icon masks. `download (2).jpg` is a static, skippable 1.2-second launch image.
   Android 12+ may first show its system-managed app-icon splash. Video is deferred.
