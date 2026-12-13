@@ -1,4 +1,27 @@
-# Password recovery (v0.18 APK)
+# v0.19 shared cards — no new database migration
+
+If the v0.17 Friends/media migration and founder alias already succeeded, leave
+them alone. v0.19 stores a versioned display-card JSON string inside the existing
+`ring_posts.body` column and UUID references to existing `ring_media` rows.
+No schema, policy, email, auth or account-setting changes are required.
+
+Update both phones. Open **Friends → My shared collection → Update shared cards
+from this phone** to replace existing shared text copies with current covers,
+displayed details (including dates/speeds and VIN/registration if entered) and
+linked supported media. This is explicitly confirmed; private/hidden items do
+not become shared. Friends browse Trips, Garage or Profile separately. Full-card
+validation refuses unsupported/missing/oversized content instead of silently
+omitting it. No automatic synchronization or raw route upload.
+
+Cloud limits remain eight media rows per item (including hidden/old uploads),
+6 MiB per object and 20,000 characters per post body. Matching immutable bytes
+are reused and read back; former attachments not in the current card are hidden,
+not deleted. Storage bandwidth/quota applies. Multi-request publication is not
+atomic: failures can leave hidden rows/bytes or earlier completed updates.
+Permanent cloud cleanup and full two-device upload/layout certification remain
+outstanding. Never disable RLS or remove policies to work around a failed upload.
+
+# Password recovery (v0.18+ APK)
 
 **Profile → Ring setup → Forgot password?**, also available on the sign-in page.
 Request one email. In the email, long-press **Reset password → Copy link** without

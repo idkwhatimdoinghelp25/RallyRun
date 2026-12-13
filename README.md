@@ -1,5 +1,48 @@
 # RallyRun — Android prototype
 
+## Version 0.19 debug — full shared cards, Trips and Garage collections
+
+- **Friends → friend → Trips / Garage / Profile** is a collection menu, not a
+  mixed wall of shared text. Each collection has cover-first cards and an Open
+  button for its read-only detail page. Twelve cards per page bound image memory.
+- Trips retain the local title, cover, date/time, selected car, exact recorded
+  duration/distance, average/peak speed, notes and recording-quality details.
+  Garage retains cover and the displayed field values (including VIN and
+  registration if entered), notes and supported linked memories. Profile keeps
+  its displayed text, banner and avatar. The share confirmation warns about the
+  newly included identifiers, dates, speeds and media. No raw GPS route geometry
+  or local content URIs are sent. Formatting uses the viewer's unit preference.
+- **Share full card** previews the details/cover, then prepares all linked
+  photos/MP4s together. Owners no longer have to publish text and attach the
+  cover separately. Unsupported/missing links, >8 unique files or >20,000
+  characters of final structured body fail explicitly; no silent truncation or
+  missing-photo success. Source photos <=32 MiB are sampled and re-encoded
+  without EXIF to <=6 MiB; original MP4 files remain <=6 MiB and may carry
+  location/audio/device metadata. Original photos/files/stores are unchanged.
+- **Friends → My shared collection → Update shared cards from this phone**
+  refreshes only currently shared items, after confirmation. This brings old
+  text copies up to the new format. Local-only and hidden items are not added.
+  A source missing on this phone stops preparation instead of replacing it with
+  an empty card. No auto-sync: use Update after local edits. Both viewing phones
+  need v0.19+; old APKs may show structured JSON instead of a rich card.
+- Existing immutable media with the same bytes/MIME are verified and reused.
+  Uploads start hidden; new items stay hidden until media have been uploaded and
+  read back. Once the card is published, previous unreferenced attachments are
+  hidden (not deleted). Text/metadata/Storage requests are **not one database
+  transaction**; network interruption may leave hidden slots or an earlier
+  completed update. Refresh after an error. Old/hidden slots still count toward
+  eight and consume quota; permanent cleanup is not implemented. Replacing a
+  cover repeatedly can eventually fill slots, at which point updating fails.
+- Thumbnails use authenticated private downloads with fresh metadata/RLS and
+  digest/size verification, bounded in-memory decoding and no public links or
+  disk cache. Backgrounding closes the screen/player. Already-viewed copies
+  cannot be recalled. Test two accounts and real image/video/layout behavior
+  before treating this as device-certified.
+- **No new SQL, auth/email changes, founder reassignment or main promotion.**
+  Keep the v0.17/v0.18 backend and alias. Install over Next using its debug updater.
+  Earlier feature descriptions below document their original versions; v0.19
+  replaces the text-only/individually-attached sharing UI described there.
+
 ## Version 0.18 debug — password recovery and clearer database setup
 
 - **Forgot password?** is available on the sign-in screen and under **Profile →

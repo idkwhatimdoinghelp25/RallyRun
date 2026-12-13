@@ -20,22 +20,23 @@ import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
 data class PreparedRingMedia(val bytes: ByteArray,val mime: String) {
-    val digest get()=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    val digest by lazy { MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) } }
 }
 
 object RingMediaPreparation {
     fun read(context: Context,choice: RingMediaChoice): PreparedRingMedia {
         val uri=Uri.parse(choice.uri)
         require(uri.scheme=="content") { "Choose an existing local photo/video." }
-        // Bound source bytes as well as prepared output; no full-resolution decode.
+        // Photos may be larger locally; only a sampled, EXIF-free <=6 MiB JPEG is uploaded.
+        val sourceLimit=if(choice.mime=="video/mp4") RingMediaRules.MAX_BYTES else 32*1024*1024
         val raw=context.contentResolver.openInputStream(uri)?.use { input ->
             val out=ByteArrayOutputStream();val buffer=ByteArray(8192)
             while(true) { val n=input.read(buffer);if(n<0) break
-                require(out.size()+n<=RingMediaRules.MAX_BYTES) { "Choose a photo or short MP4 up to 6 MiB. Larger/resumable uploads are not supported yet." }
+                require(out.size()+n<=sourceLimit) { "Source photo limit is 32 MiB; original MP4 limit is 6 MiB. Nothing was silently omitted." }
                 out.write(buffer,0,n)
             };out.toByteArray()
         } ?: error("This local media link is no longer readable. Relink it in Profile/Trips first.")
-        require(RingMediaRules.validSize(raw.size.toLong())) { "The selected file is empty." }
+        require(raw.isNotEmpty()) { "The selected file is empty." }
         if (choice.mime=="video/mp4") {
             require(raw.size>=12 && String(raw,4,4,Charsets.US_ASCII)=="ftyp") { "This is not a supported MP4 container." }
             return PreparedRingMedia(raw,"video/mp4")

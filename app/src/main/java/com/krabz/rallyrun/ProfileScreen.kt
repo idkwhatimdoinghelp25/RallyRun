@@ -95,7 +95,7 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
         body.addView(text("Your collection",22f))
         body.addView(button("Trips  →  Your roadbook") { trips() })
         body.addView(button("Garage  →  ${s.cars.size} ${if (s.cars.size==1) "car" else "cars"}") { garage() })
-        body.addView(text("This profile and collection stay on this phone. Friends on the map opens your friends list and explicitly shared text/photos/short MP4s. Signing in alone uploads nothing; local media is only copied to the cloud when you choose and confirm an attachment.",12f,true))
+        body.addView(text("These are your local originals. Friends on the map lets you share a selected full profile/car/trip card, including its displayed details, cover and supported linked photos/MP4s, after a preview and confirmation. Signing in alone uploads nothing. Shared copies do not auto-sync; choose Update shared card after local edits.",12f,true))
         display(root,body)
     }
     private fun garage() {

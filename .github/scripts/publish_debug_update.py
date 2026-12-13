@@ -85,6 +85,24 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Full shared cards: Friends → a friend → Trips / Garage / Profile. No mixed feed
+of item bodies on the friend's landing page. Trips show cover, date, car,
+hh:mm:ss duration, distance and local-model AVG/PEAK speeds; Garage shows cover
+and the displayed car fields, including VIN/registration if entered. Detail
+pages are read-only and include notes/linked photos/MP4s. Units follow the viewer.
+Share full card includes its linked media after confirmation, not separate
+text-then-attach actions. For existing copies use Friends → My shared collection
+→ Update shared cards from this phone. Only already-shared items are refreshed.
+Both phones need this update to display structured cards rather than raw JSON.
+There is no new SQL migration if the Friends/media backend is already installed.
+Do not rerun that migration or the founder assignment just for this APK.
+No automatic sync; choose Update again after local edits. Full items exceeding
+eight media slots, supported formats or text limits fail visibly, not silently
+drop content. Photos may be <=32 MiB locally and are re-encoded <=6 MiB for
+upload; MP4s stay <=6 MiB unchanged. Existing immutable uploads consume slots;
+matching bytes are reused, old unreferenced attachments become hidden, not
+deleted. Real two-account uploads, playback and visual layout need device checks.
+
 Password recovery: Profile → Ring setup → Forgot password (also on sign-in).
 Request one email, long-press/copy its ORIGINAL reset link without opening it,
 paste/verify it in RallyRun, then choose and confirm a new password. This avoids
@@ -92,8 +110,8 @@ the currently configured localhost redirect without changing email settings.
 Built-in email limits still apply. Never post a recovery link or password in chat.
 The entire password-reset email/delivery flow still needs a real-device check.
 
-DATABASE UPGRADE: download friends-media-upgrade.sql from this release. Run ALL
-of it once in Supabase SQL Editor, BEFORE calling ring_private.assign_founder.
+ONLY IF STILL MISSING THE v0.17 BACKEND: download friends-media-upgrade.sql from
+this release. Run ALL of it once in Supabase SQL Editor, BEFORE calling ring_private.assign_founder.
 The assignment query alone does not create that function. Do not rerun the old
 setup, reset your database or run disposable CI fixture tests on the live project.
 If the upgrade reports an error, stop and inspect it; the migration rolls back.

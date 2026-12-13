@@ -89,7 +89,7 @@ class StatsScreen(private val host: Activity, private val routeNotes: () -> Unit
         val heading=column().apply {
             addView(text("RALLYRUN  /  PRIVATE ROADBOOK",11f,true).apply { letterSpacing=.12f })
             addView(text("Every drive has a story.",28f))
-            addView(text("Summary cards, not full-trip recordings. Nothing is public or uploaded.",13f,true))
+            addView(text("Your local summary cards, not full-trip recordings. Only cards you choose and confirm in Friends are uploaded for your Ring.",13f,true))
             addView(LinearLayout(host).apply {
                 for ((label,value) in listOf("DRIVES" to "${trips.size}","DISTANCE" to StatsText.distance(trips.sumOf { it.metres },imperial),"SEAT TIME" to StatsText.duration(trips.sumOf { it.durationMs }))) {
                     addView(column().apply {

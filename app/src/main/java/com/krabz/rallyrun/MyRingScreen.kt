@@ -19,6 +19,8 @@ import java.util.concurrent.Executors
 /** Explicit opt-in cloud surface, isolated from every local write path. */
 class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=false): Dialog(host,android.R.style.Theme_Material_NoActionBar) {
     private val client=RingClient(host)
+    private val covers=RingImages(host,client)
+    private val localImages=TripImages(host)
     private val worker=Executors.newSingleThreadExecutor()
     private val look get()=Appearance(host)
     private lateinit var body: LinearLayout
@@ -28,6 +30,9 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
     private var prompt: Dialog?=null
     private var mediaViewer: RingMediaViewer?=null
     private var selectedOwner: String?=null
+    private var selectedCategory: String?=null
+    private var selectedPost: String?=null
+    private var collectionPage=0
     private fun dp(n: Int)=(n*host.resources.displayMetrics.density).toInt()
     private fun text(value: String,small: Boolean=false)=TextView(host).apply {
         text=value;textSize=if (small) 13f else 17f;setTextColor(if (small) look.muted else look.text)
@@ -39,6 +44,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         setOnClickListener { if (!busy) action() }
     }
     private fun page(title: String) {
+        covers.nextPage()
         val root=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL;background=look.backdrop()
             setPadding(dp(16),dp(16),dp(16),dp(16))
             setOnApplyWindowInsetsListener { v,i -> v.setPadding(dp(16)+i.systemWindowInsetLeft,dp(8)+i.systemWindowInsetTop,dp(16)+i.systemWindowInsetRight,dp(8)+i.systemWindowInsetBottom);i }
@@ -213,7 +219,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         body.addView(text("Tap an accepted friend to see only what they've shared. Requests alone grant no access.",true))
         body.addView(button("Refresh") { reload() })
         body.addView(button("Invite a friend…") { invite(s) })
-        body.addView(button("My shared items · publish / manage") { selectedOwner=s.me;show(s) })
+        body.addView(button("My shared collection · publish / manage") { openCollection(s.me,s) })
         if(s.accounts.length()==0) body.addView(text("First open Profile → Ring setup, sign in and save your nickname.",true))
         if(!s.mediaReady) body.addView(text("Database upgrade required: run the COMPLETE Friends/media migration in Supabase first, THEN assign founder code 1. The short assignment query does not install the upgrade. Existing text sharing still works.",true))
         val names=items(s.profiles).associate { it.getString("user_id") to it.getString("display_name") }
@@ -224,7 +230,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
             val id=c.getString("id");val incoming=c.getString("recipient")==s.me
             val other=c.getString(if (incoming) "requester" else "recipient");val state=c.getString("status")
             val label=names[other] ?: "Friend ${other.take(8)}"
-            if(state=="accepted") body.addView(button("$label  →  Shared items") { selectedOwner=other;show(s) })
+            if(state=="accepted") body.addView(button("$label  →  Profile / Trips / Garage") { openCollection(other,s) })
             else body.addView(text("$label · ${if(state=="pending") if(incoming) "incoming request" else "request sent" else state}"))
             fun respond(action: String)=work("Updating connection…",{
                 client.rpc("ring_respond",JSONObject().put("connection_id",id).put("action",action))
@@ -243,79 +249,135 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         }
         if (s.connections.length()>200) body.addView(text("Showing up to 200 connections; pagination is not in this preview.",true))
     }
+    private fun openCollection(owner: String,s: Snapshot) {
+        selectedOwner=owner;selectedCategory=null;selectedPost=null;collectionPage=0;show(s)
+    }
     private fun shared(s: Snapshot) {
         val owner=selectedOwner ?: return
         val own=owner==s.me
         val accepted=own || items(s.connections).any { it.getString("status")=="accepted" && setOf(it.getString("requester"),it.getString("recipient"))==setOf(s.me,owner) }
-        page(if(own) "My shared items" else items(s.profiles).firstOrNull { it.getString("user_id")==owner }?.getString("display_name") ?: "Friend")
-        body.addView(button("← Friends") { selectedOwner=null;show(s) })
+        val name=if(own) "My shared collection" else items(s.profiles).firstOrNull { it.getString("user_id")==owner }?.getString("display_name") ?: "Friend"
+        page(selectedCategory?.let { "$name · ${RingCards.category(it)}" } ?: name)
+        body.addView(button(if(selectedPost!=null) "← ${RingCards.category(selectedCategory.orEmpty())}" else if(selectedCategory!=null) "← $name" else "← Friends") {
+            pauseMedia()
+            when { selectedPost!=null -> selectedPost=null;selectedCategory!=null -> { selectedCategory=null;collectionPage=0 };else -> selectedOwner=null }
+            show(s)
+        })
         body.addView(button("Refresh sharing access") { pauseMedia();reload() })
         if(!accepted) { body.addView(text("This friendship is no longer active. Nothing is available to open."));return }
-        if(own) {
-            body.addView(text("All accepted friends can read shared items. Publish text first, then attach only the media you select. Nothing auto-syncs; private local originals stay unchanged.",true))
-            body.addView(button("Choose profile / car / trip to share…") { choosePublication() })
-        }
         val posts=items(s.posts).filter { it.getString("owner_id")==owner }
-        if (posts.isEmpty()) body.addView(text("No visible shared items yet.",true))
-        for (p in posts.take(200)) {
-            body.addView(text("${p.getString("title")}${if (!p.getBoolean("is_shared")) " · hidden" else ""}"))
-            body.addView(text(p.getString("body"),true))
-            val attachments=items(s.media).filter { it.getString("post_id")==p.getString("id") }
-            if(own && s.mediaReady && p.getBoolean("is_shared")) body.addView(button("Attach a linked photo / short MP4… · ${attachments.size}/8") { chooseAttachment(p,attachments.size) })
-            for((index,m) in attachments.withIndex()) {
-                val id=m.getString("id");val visible=m.getBoolean("is_shared")
-                body.addView(button("${if(m.getString("mime").startsWith("video/")) "▶ Video" else "▧ Photo"} ${index+1}${if(!visible) " · hidden / incomplete" else ""} · open") {
-                    work("Checking access & downloading private media…",{ client.downloadMedia(id) }) { media ->
-                        if(!closed) runCatching { mediaViewer?.dismiss();mediaViewer=RingMediaViewer(host,media).also { it.show() } }.onFailure { status.text="This media cannot be displayed on this phone." }
-                    }
-                })
-                if(own && visible) body.addView(button("Hide attachment ${index+1}…") {
-                    confirm("Hide attachment?","Stops future authorized downloads. The private cloud file is retained and downloaded copies cannot be recalled.","Hide") {
-                        work("Hiding attachment…",{ client.hideMedia(id) }) { pauseMedia();reload() }
-                    }
-                })
-            }
-            if (own && p.getBoolean("is_shared")) body.addView(button("Stop sharing this item…") {
-                confirm("Stop sharing?","This hides the cloud copy from your connections. Your local original and the owner's cloud copy stay. Previously downloaded copies cannot be recalled.","Stop sharing") {
-                    work("Stopping sharing…",{ client.hide(p.getString("id")) }) { pauseMedia();reload() }
-                }
+        if(selectedCategory==null) {
+            body.addView(text(if(own) "Choose what to share, or open a collection to manage its cards. All accepted friends see shared items; nothing auto-syncs." else "Choose a collection. Only items this friend has shared are available.",true))
+            for(kind in listOf("trip","car","profile")) body.addView(button("${RingCards.category(kind)}  →  ${posts.count { it.getString("kind")==kind }} ${if(own) "items" else "shared"}") {
+                selectedCategory=kind;selectedPost=null;collectionPage=0;show(s)
             })
+            if(own) {
+                body.addView(button("Share a profile / car / trip…") { choosePublication() })
+                body.addView(button("Update shared cards from this phone…") { updateSharedCards(posts.filter { it.getBoolean("is_shared") }) })
+            }
+            return
         }
-        if (posts.size>200) body.addView(text("Showing the first 200 accessible items; pagination is not in this preview.",true))
+        val matching=posts.filter { it.getString("kind")==selectedCategory }
+        if(selectedPost!=null) {
+            val chosen=matching.firstOrNull { it.getString("id")==selectedPost }
+            if(chosen==null) { body.addView(text("This item is no longer available. Go back and refresh."));return }
+            renderSharedCard(chosen,s,true)
+            if(own) ownerCardControls(chosen,s)
+            return
+        }
+        if(own) body.addView(button("Share ${when(selectedCategory) { "trip" -> "a trip";"car" -> "a car";else -> "my profile" }}…") { choosePublication(selectedCategory) })
+        if(matching.isEmpty()) body.addView(text("No shared ${RingCards.category(selectedCategory.orEmpty()).lowercase()} yet.",true))
+        val lastPage=maxOf(0,(matching.size-1)/12);collectionPage=collectionPage.coerceIn(0,lastPage)
+        for(p in matching.drop(collectionPage*12).take(12)) renderSharedCard(p,s,false)
+        if(collectionPage>0) body.addView(button("← Previous page") { collectionPage--;show(s) })
+        if(collectionPage<lastPage) body.addView(button("Next page →") { collectionPage++;show(s) })
+        if(matching.size>12) body.addView(text("Page ${collectionPage+1} / ${lastPage+1}",true))
     }
-    private fun choosePublication() {
+    private fun openSharedMedia(id: String) {
+        if(busy || closed) return
+        work("Checking access & opening private media…",{ client.downloadMedia(id) }) { media ->
+            runCatching { mediaViewer?.dismiss();mediaViewer=RingMediaViewer(host,media).also { it.show() } }
+                .onFailure { status.text="This media cannot be displayed on this phone." }
+        }
+    }
+    private fun renderSharedCard(p: JSONObject,s: Snapshot,detail: Boolean) {
+        val allowed=items(s.media).filter { it.getString("post_id")==p.getString("id") && it.getBoolean("is_shared") }.map { it.getString("id") }.toSet()
+        body.addView(RingCardViews(host,covers).card(p,detail,allowed) { openSharedMedia(it) })
+        if(!detail) body.addView(button("Open ${p.getString("title")}") {
+            selectedPost=p.getString("id");pauseMedia();reload()
+        })
+        if(detail && RingCards.decode(p.getString("body"),p.getString("kind"))==null) {
+            for(m in items(s.media).filter { it.getString("post_id")==p.getString("id") && it.getBoolean("is_shared") }) body.addView(button("Open previously shared ${if(m.getString("mime")=="video/mp4") "video" else "photo"}") { openSharedMedia(m.getString("id")) })
+        }
+    }
+    private fun ownerCardControls(p: JSONObject,s: Snapshot) {
+        if(s.mediaReady) body.addView(button("${if(p.getBoolean("is_shared")) "Update" else "Share"} full card from this phone…") {
+            previewFullCard(RingPublication(p.getString("kind"),p.getString("source_id"),p.getString("title"),p.getString("body")))
+        })
+        if(p.getBoolean("is_shared")) body.addView(button("Stop sharing this item…") {
+            confirm("Stop sharing?","Hides this item from friends. Local originals and private cloud files stay. Downloaded copies cannot be recalled.","Stop sharing") {
+                work("Stopping sharing…",{ client.hide(p.getString("id")) }) { pauseMedia();reload() }
+            }
+        })
+    }
+    private fun previewFullCard(base: RingPublication) {
         try {
             val local=PersonalStore(host).read();val trips=TripStore(host).read().saved
-            val choices=listOf(RingPublications.profile(local.profile))+local.cars.map { RingPublications.car(it) }+trips.map { RingPublications.trip(it) }
-            prompt=AlertDialog.Builder(host).setTitle("Choose one item · text only")
+            val p=RingCards.publication(base,local,trips);val sources=RingCards.sources(p,local,trips)
+            val preview=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(8),dp(18),dp(8)) }
+            for(source in sources.filter { it.role!="memory" }) preview.addView(ImageView(host).apply {
+                scaleType=ImageView.ScaleType.CENTER_CROP;contentDescription=source.choice.label
+                layoutParams=LinearLayout.LayoutParams(-1,dp(if(source.role=="avatar") 104 else 180));localImages.load(this,source.choice.uri)
+            })
+            preview.addView(text("${p.title}\n\n${RingCards.preview(p)}"))
+            preview.addView(text("Includes ${sources.distinctBy { it.choice.uri }.size} linked cover/photos/MP4s: ${sources.joinToString { it.choice.label }}.\n\nALL accepted Ring friends can read/download this card. Trip dates and AVG/PEAK speeds are included. Car fields include VIN and registration if entered. Photos lose EXIF; original MP4s may contain location/audio metadata. Uploads use Supabase quota. Copies cannot be recalled. Local edits require Update shared card; nothing auto-syncs.",true))
+            prompt?.dismiss()
+            prompt=AlertDialog.Builder(host).setTitle("Share the displayed card?").setView(ScrollView(host).apply { addView(preview) })
+                .setNegativeButton("Cancel",null).setPositiveButton("Share full card") { _,_ ->
+                    if(!busy && !closed) publishFullCards(listOf(p to sources))
+                }.show()
+        } catch(e: Exception) { status.text=e.message ?: "Could not prepare this card. Nothing was uploaded." }
+    }
+    private fun updateSharedCards(posts: List<JSONObject>) {
+        try {
+            if(posts.isEmpty()) { status.text="No currently shared cards to update. Share an item first.";return }
+            val local=PersonalStore(host).read();val trips=TripStore(host).read().saved
+            val cards=posts.map { old ->
+                val p=RingCards.publication(RingPublication(old.getString("kind"),old.getString("source_id"),old.getString("title"),old.getString("body")),local,trips)
+                p to RingCards.sources(p,local,trips)
+            }
+            confirm("Update ${cards.size} shared cards?",cards.joinToString("\n") { it.first.title }+"\n\nUploads current covers and ALL linked supported photos/MP4s for these already-shared items, plus their displayed details including trip dates/speeds and car VIN/registration if entered. All accepted friends can download them. Original videos may contain GPS/audio metadata. Uses storage/bandwidth quota. Hidden items stay hidden; local-only items stay local. No automatic sync. If one item fails, earlier completed updates remain.","Update shared cards") { publishFullCards(cards) }
+        } catch(e: Exception) { status.text=e.message ?: "Could not prepare shared cards; nothing was uploaded." }
+    }
+    private fun publishFullCards(cards: List<Pair<RingPublication,List<RingCardSource>>>) {
+        work("Preparing covers/media & updating shared cards…",{
+            var completed=0
+            for((p,sources) in cards) {
+                try {
+                    val preparedByUri=sources.distinctBy { it.choice.uri }.associate { it.choice.uri to RingMediaPreparation.read(host,it.choice) }
+                    val prepared=sources.map { PreparedRingCardMedia(it,preparedByUri.getValue(it.choice.uri)) }
+                    client.publishCard(p,prepared);completed++
+                } catch(e: Exception) { error("Updated $completed/${cards.size} cards. ${p.title}: ${e.message ?: "Upload failed"}. Refresh to see completed changes. No local originals were changed.") }
+            }
+            completed
+        }) { count ->
+            selectedPost=null
+            page("Shared cards updated")
+            body.addView(text("$count full cards updated, with verified covers/media and displayed details. Friends can open them in Trips, Garage or Profile."))
+            body.addView(button("View my shared collection") { selectedCategory=null;reload() })
+        }
+    }
+    private fun choosePublication(kind: String?=null) {
+        try {
+            val local=PersonalStore(host).read();val trips=TripStore(host).read().saved
+            val choices=(listOf(RingPublications.profile(local.profile))+local.cars.map { RingPublications.car(it) }+trips.map { RingPublications.trip(it) }).filter { kind==null || it.kind==kind }
+            if(choices.isEmpty()) { status.text="There are no local items in this collection yet.";return }
+            prompt=AlertDialog.Builder(host).setTitle("Share the full displayed card")
                 .setItems(choices.map { "${it.kind}: ${it.title}" }.toTypedArray()) { _,which ->
-                    val p=choices[which]
-                    confirm("Publish to Friends?","ALL accepted friends can read this.\n\n${p.title}\n\n${p.body}\n\nOnly the text above is uploaded now. Existing attachments on a previously hidden item become accessible again when republished. Local edits do not auto-sync.","Publish text") {
-                        work("Publishing chosen text…",{ client.publish(p) }) { reload() }
-                    }
+                    previewFullCard(choices[which])
                 }.setNegativeButton("Cancel",null).show()
         } catch (_: Exception) { status.text="Could not read local items. Nothing was uploaded or overwritten." }
     }
-    private fun chooseAttachment(post: JSONObject,count: Int) {
-        if(count>=RingMediaRules.MAX_PER_POST) { status.text="Eight attachment slots are used, including hidden/incomplete ones. Cloud cleanup is not in this preview.";return }
-        try {
-            val p=RingPublication(post.getString("kind"),post.getString("source_id"),post.getString("title"),post.getString("body"))
-            val choices=RingMediaRules.choices(p,PersonalStore(host).read(),TripStore(host).read().saved)
-            if(choices.isEmpty()) { status.text="Link a local photo or MP4 to this profile/car/trip first. No supported linked media was found.";return }
-            prompt=AlertDialog.Builder(host).setTitle("Choose ONE attachment · max 6 MiB")
-                .setItems(choices.map { "${it.label} · ${if(it.mime=="video/mp4") "MP4" else "photo"}" }.toTypedArray()) { _,which ->
-                    val choice=choices[which]
-                    work("Preparing selected attachment locally…",{ RingMediaPreparation.read(host,choice) }) { prepared ->
-                        mediaViewer?.dismiss();mediaViewer=RingMediaViewer(host,prepared) {
-                            confirm("Upload this selected attachment?","${choice.label} · ${prepared.bytes.size/1024} KiB\n\nALL accepted friends can download a cloud copy. Nothing else is uploaded. Photos are resized/re-encoded without EXIF metadata. MP4 is uploaded unchanged and MAY CONTAIN LOCATION, date, device metadata, faces, plates and audio. Only share media you have permission to share. Copies cannot be recalled. Storage and bandwidth use your Supabase project's quota.","Upload & share") {
-                                pauseMedia()
-                                work("Uploading & verifying selected media…",{ client.publishMedia(post.getString("id"),prepared) }) { reload() }
-                            }
-                        }.also { it.show() }
-                    }
-                }.setNegativeButton("Cancel",null).show()
-        } catch(e: Exception) { status.text=e.message ?: "Could not read local attachments. Nothing was uploaded." }
-    }
     fun pauseMedia() { mediaViewer?.dismiss();mediaViewer=null }
-    override fun dismiss() { closed=true;pauseMedia();prompt?.dismiss();worker.shutdown();super.dismiss() }
+    override fun dismiss() { closed=true;pauseMedia();covers.close();localImages.close();prompt?.dismiss();worker.shutdown();super.dismiss() }
 }

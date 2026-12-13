@@ -54,7 +54,7 @@ class RingClient(context: Context) {
     private fun request(path: String, method: String="GET", body: JSONObject?=null, token: String?=null, prefer: String?=null): String {
         val c=URL(BASE+path).openConnection() as HttpURLConnection
         try {
-            c.connectTimeout=15000;c.readTimeout=20000;c.instanceFollowRedirects=false;c.requestMethod=method
+            c.connectTimeout=15000;c.readTimeout=20000;c.instanceFollowRedirects=false;c.useCaches=false;c.requestMethod=method
             c.setRequestProperty("apikey",KEY);c.setRequestProperty("Content-Type","application/json")
             token?.let { c.setRequestProperty("Authorization","Bearer $it") }
             prefer?.let { c.setRequestProperty("Prefer",it) }
@@ -62,7 +62,7 @@ class RingClient(context: Context) {
             val code=c.responseCode
             val bytes=(if (code in 200..299) c.inputStream else c.errorStream)?.use { stream ->
                 val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(4096)
-                while (true) { val n=stream.read(buffer);if (n<0) break;check(out.size()+n<=1_048_576) { "Response too large; try fewer shared items." };out.write(buffer,0,n) };out.toByteArray()
+                while (true) { val n=stream.read(buffer);if (n<0) break;check(out.size()+n<=8_388_608) { "Response too large; try fewer shared items." };out.write(buffer,0,n) };out.toByteArray()
             } ?: byteArrayOf()
             val raw=String(bytes,Charsets.UTF_8)
             if (code !in 200..299) {
@@ -173,7 +173,7 @@ class RingClient(context: Context) {
         val prefix=if(method=="GET") "/storage/v1/object/authenticated/" else "/storage/v1/object/"
         val c=URL(BASE+prefix+RingMediaRules.BUCKET+"/"+path).openConnection() as HttpURLConnection
         try {
-            c.connectTimeout=15000;c.readTimeout=60000;c.instanceFollowRedirects=false;c.requestMethod=method
+            c.connectTimeout=15000;c.readTimeout=60000;c.instanceFollowRedirects=false;c.useCaches=false;c.requestMethod=method
             c.setRequestProperty("apikey",KEY);c.setRequestProperty("Authorization","Bearer $token")
             c.setRequestProperty("Cache-Control","no-store")
             if(body!=null) { c.setRequestProperty("Content-Type",mime);c.setRequestProperty("x-upsert","false");c.doOutput=true;c.setFixedLengthStreamingMode(body.size);c.outputStream.use { it.write(body) } }
@@ -184,6 +184,66 @@ class RingClient(context: Context) {
                 while(true) { val n=input.read(buffer);if(n<0) break;check(out.size()+n<=RingMediaRules.MAX_BYTES) { "Media response too large." };out.write(buffer,0,n) };out.toByteArray()
             }
         } finally { c.disconnect() }
+    }
+    /** Upload all prepared media first; reuse immutable bytes instead of burning slots on refresh. */
+    fun publishCard(p: RingPublication,prepared: List<PreparedRingCardMedia>)=synchronized(lock) {
+        val card=RingCards.decode(p.body,p.kind) ?: error("Invalid shared card.")
+        val s=session();val owner=s.getString("user_id")
+        val query="owner_id=eq.$owner&kind=eq.${p.kind}&source_id=eq.${java.net.URLEncoder.encode(p.sourceId,"UTF-8")}" 
+        var posts=JSONArray(request("/rest/v1/ring_posts?select=*&$query",token=s.getString("access_token")))
+        if(posts.length()==0) {
+            // A failed first upload leaves only an owner-visible hidden placeholder.
+            posts=JSONArray(request("/rest/v1/ring_posts","POST",JSONObject().put("owner_id",owner).put("kind",p.kind)
+                .put("source_id",p.sourceId).put("title",p.title).put("body",p.body).put("is_shared",false),s.getString("access_token"),"return=representation"))
+        }
+        val post=posts.getJSONObject(0).getString("id");java.util.UUID.fromString(post)
+        val existing=JSONArray(request("/rest/v1/ring_media?select=*&post_id=eq.$post&owner_id=eq.$owner&limit=9",token=s.getString("access_token")))
+        val rows=(0 until existing.length()).map { existing.getJSONObject(it) }.toMutableList()
+        val unique=prepared.distinctBy { it.source.choice.uri }
+        val missing=unique.filter { item -> rows.none { it.getString("sha256")==item.media.digest && it.getString("mime")==item.media.mime && it.getLong("byte_size")==item.media.bytes.size.toLong() } }.distinctBy { it.media.digest to it.media.mime }
+        check(rows.size+missing.size<=RingMediaRules.MAX_PER_POST) { "This item has no room for its current media (eight slots, including old/hidden uploads). Existing shared card was kept. Cloud cleanup is not available yet." }
+        // Validate final body length before any upload, with maximum-size UUID references.
+        val refs=JSONArray()
+        for(item in prepared) refs.put(JSONObject().put("id","00000000-0000-0000-0000-000000000000").put("role",item.source.role).put("label",item.source.choice.label.take(160)).put("mime",item.media.mime))
+        card.put("media",refs)
+        check(card.toString().length<=20000) { "Full card exceeds the cloud text limit; nothing was truncated." }
+        for(item in unique) {
+            val media=item.media
+            var row=rows.firstOrNull { it.getString("sha256")==media.digest && it.getString("mime")==media.mime && it.getLong("byte_size")==media.bytes.size.toLong() }
+            if(row==null) {
+                val id=java.util.UUID.randomUUID().toString();val path=RingMediaRules.path(owner,id,media.mime)
+                row=JSONObject().put("id",id).put("post_id",post).put("owner_id",owner).put("mime",media.mime)
+                    .put("byte_size",media.bytes.size).put("sha256",media.digest).put("object_path",path).put("is_shared",false)
+                request("/rest/v1/ring_media","POST",row,s.getString("access_token"),"return=representation")
+                storage(path,"POST",s.getString("access_token"),media.bytes,media.mime)
+                rows.add(row)
+            }
+            // Also detect incomplete old rows; never publish a cover whose object is missing.
+            val path=RingMediaRules.path(owner,row.getString("id"),media.mime)
+            check(row.getString("object_path")==path && storage(path,"GET",s.getString("access_token")).contentEquals(media.bytes)) { "Could not verify a card photo/video. Existing card was kept; refresh before retrying." }
+        }
+        val actual=JSONArray()
+        for(item in prepared) {
+            val row=rows.first { it.getString("sha256")==item.media.digest && it.getString("mime")==item.media.mime }
+            val id=row.getString("id")
+            if(!row.getBoolean("is_shared")) {
+                val changed=JSONArray(request("/rest/v1/ring_media?id=eq.$id&owner_id=eq.$owner","PATCH",JSONObject().put("is_shared",true),s.getString("access_token"),"return=representation"))
+                check(changed.length()==1 && changed.getJSONObject(0).getBoolean("is_shared")) { "Could not enable a card attachment. Refresh before retrying." }
+                row.put("is_shared",true)
+            }
+            actual.put(JSONObject().put("id",id).put("role",item.source.role).put("label",item.source.choice.label.take(160)).put("mime",item.media.mime))
+        }
+        card.put("media",actual)
+        publish(p.copy(body=card.toString()))
+        val currentIds=RingCards.media(card).map { it.getString("id") }.toSet()
+        // Refresh means today's displayed media, not every photo ever attached to this item.
+        // Hiding is reversible metadata only; immutable private files are retained.
+        for(old in rows.filter { it.getBoolean("is_shared") && it.getString("id") !in currentIds }) hideMedia(old.getString("id"))
+        val verify=JSONArray(request("/rest/v1/ring_media?select=*&post_id=eq.$post&owner_id=eq.$owner&limit=9",token=s.getString("access_token")))
+        val verified=(0 until verify.length()).map { verify.getJSONObject(it) }
+        for(ref in RingCards.media(card)) check(verified.any { it.getString("id")==ref.getString("id") && it.getBoolean("is_shared") }) { "Card media readback did not verify. Refresh before retrying." }
+        check(verified.none { it.getBoolean("is_shared") && it.getString("id") !in currentIds }) { "A previous attachment could not be hidden. Refresh before retrying." }
+        Unit
     }
     fun publish(p: RingPublication)=synchronized(lock) {
         val s=session()
