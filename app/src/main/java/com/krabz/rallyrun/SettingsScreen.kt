@@ -15,7 +15,8 @@ class SettingsScreen(
     private val onChanged: () -> Unit,
     private val onManualStart: () -> Unit,
     private val onGpsStart: () -> Unit,
-    private val onRoadAlerts: () -> Unit
+    private val onRoadAlerts: () -> Unit,
+    private val onUpdates: () -> Unit
 ) : Dialog(host, android.R.style.Theme_Material_NoActionBar) {
     private val prefs = host.getSharedPreferences("rallyrun", Activity.MODE_PRIVATE)
     private val look get() = Appearance(host)
@@ -255,7 +256,15 @@ class SettingsScreen(
         action("Use my location", "Request permission or return to your GPS start.") { dismiss(); onGpsStart() }
         action("Set a manual start", "Use the centre of the map instead of GPS.") { dismiss(); onManualStart() }
         val version=host.packageManager.getPackageInfo(host.packageName,0).versionName
-        content.addView(text("RallyRun Next · $version\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
+        section("App updates", "Checks this project's public GitHub debug releases at startup. Only published, newer package/signer-compatible builds are offered; CI artifacts and main releases are separate. GitHub sees your IP and request metadata, not your profile, trips or account tokens. No silent installs.")
+        val updatePrefs=host.getSharedPreferences("rallyrun_updates",Activity.MODE_PRIVATE)
+        content.addView(Switch(host).apply {
+            text="Check for updates automatically";setTextColor(look.text);minHeight=dp(52)
+            isChecked=updatePrefs.getBoolean("automatic",true)
+            setOnCheckedChangeListener { _,checked -> updatePrefs.edit().putBoolean("automatic",checked).apply() }
+        })
+        action("Check for updates now", "Current version: $version · configure/install updates while parked") { dismiss();onUpdates() }
+        content.addView(text("RallyRun Next · $version\nOptional My Ring accounts. No paid themes. No subscriptions.", 12f, true).apply {
             setPadding(0, dp(24), 0, dp(10))
         })
         scroll = ScrollView(host).apply { addView(content); isFillViewport = true }

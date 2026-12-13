@@ -4,7 +4,7 @@ on:
     branches: [main, aria/map-first]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   actions: read
 jobs:
   build:
@@ -60,3 +60,8 @@ jobs:
             app/build/outputs/apk/debug/build-compatibility.txt
           retention-days: 14
           if-no-files-found: error
+      - name: Publish verified debug update
+        if: github.ref == 'refs/heads/aria/map-first'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/publish_debug_update.py

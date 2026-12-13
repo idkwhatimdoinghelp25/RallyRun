@@ -96,6 +96,18 @@ class MainActivity : Activity(), LocationListener {
     private var statsPickerTrip: String? = null
     private var statsPickerCover = false
     private var profileScreen: ProfileScreen? = null
+    private lateinit var updateBanner: TextView
+    private var updateOffer: UpdateOffer? = null
+    private val appUpdates by lazy { AppUpdates(this, {
+        foreground && activeTrip==null && pendingTrip==null && !isDestroyed && !isFinishing &&
+            profileScreen?.isShowing!=true && settingsScreen?.isShowing!=true && replay?.isShowing!=true
+    }) { offer ->
+        updateOffer=offer
+        if (::updateBanner.isInitialized) {
+            updateBanner.text=offer?.let { "Update ${it.pointer.version} available · tap while parked" } ?: ""
+            updateBanner.visibility=if (offer!=null && activeTrip==null && pendingTrip==null) View.VISIBLE else View.GONE
+        }
+    } }
     private var personalPickerKind = 0
     private var personalPickerCar: String? = null
     private val personalWorker = Executors.newSingleThreadExecutor()
@@ -400,6 +412,11 @@ class MainActivity : Activity(), LocationListener {
         }
         themed(status, "muted")
         bottom.addView(status)
+        updateBanner=themed(label("",13f),"accent").apply {
+            visibility=View.GONE;isFocusable=true;minHeight=dp(48)
+            setOnClickListener { appUpdates.details() }
+        }
+        bottom.addView(updateBanner)
         routeButton = button("Plan route  →") { previewRoute() }.apply {
             textSize = 16f
             setTextColor(ink)
@@ -1095,7 +1112,7 @@ class MainActivity : Activity(), LocationListener {
                 renderPoints()
                 status.text = "Manual start set. Pick a destination and preview."
             }
-        }, { locate() }, { showRoadAlerts() }).also { screen ->
+        }, { locate() }, { showRoadAlerts() }, { appUpdates.check(true) }).also { screen ->
             screen.setOnDismissListener { settingsScreen = null }
             screen.show()
         }
@@ -1163,6 +1180,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun refreshDrivingUi() {
+        if (::updateBanner.isInitialized) updateBanner.visibility=if (foreground && updateOffer!=null && activeTrip==null && pendingTrip==null) View.VISIBLE else View.GONE
         if (!::speedBubble.isInitialized) return
         speedBubble.refresh(drivingFix,android.os.SystemClock.elapsedRealtime(),activeTrip!=null,foreground,replaying)
         if (::liveCueText.isInitialized) {
@@ -1472,9 +1490,10 @@ class MainActivity : Activity(), LocationListener {
         if (activeTrip!=null && plannedTrip && driveSpeech==null) driveSpeech=DriveSpeech(this)
         if (pendingTrip != null) main.post { if (!isDestroyed && foreground) reviewTrip() }
     }
-    override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance() }
+    override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance();appUpdates.startup() }
     override fun onPause() { mapView.onPause(); super.onPause() }
     override fun onStop() {
+        appUpdates.pause()
         liveGuide?.pause();driveSpeech?.close();driveSpeech=null;drivingFix=null
         main.removeCallbacks(driveTick)
         activeTrip?.pause(android.os.SystemClock.elapsedRealtime()); checkpointTrip()
@@ -1495,6 +1514,7 @@ class MainActivity : Activity(), LocationListener {
     }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onDestroy() {
+        appUpdates.close()
         driveSpeech?.close();driveSpeech=null
         settingsScreen?.dismiss()
         replay?.dismiss()

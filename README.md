@@ -1,5 +1,37 @@
 # RallyRun — Android prototype
 
+## Version 0.16 debug — startup update checks
+
+The map checks this public repository's **published debug releases**, in the
+background on startup (15-minute cache/throttle). A newer matching package,
+current signing certificate and supported Android version produces a non-modal
+banner, hidden during recorded/pending trips. It never forces an install or
+blocks offline use. Settings includes a force-check button and automatic-check
+switch. GitHub sees update-request network metadata, never account tokens,
+profiles, Garage, Trips or GPS. The first install of v0.16 still needs a manual
+download; older versions cannot check retroactively.
+
+Only `debug-vX.Y.Z` prereleases with complete `update.json` and APK assets count.
+CI publishes them only after tests/signature/upgrade checks and artifact upload
+succeed. It refuses to overwrite an existing release and never promotes main.
+Future debug revisions must bump both versionCode and versionName. The client
+scans up to 40 recent releases / four complete debug candidates. Failed checks
+are silent automatically; Settings can retry. Android remains responsible for
+actual APK signature/package/installation checks. The app displays the expected
+SHA-256 but does **not** download/hash an APK or silently install it.
+
+Choose **Later** or **Skip this version**; a future higher version is still
+eligible. Downloads use only this repository's exact GitHub APK URL. The updater
+uses no GitHub credential and cannot access private builds. The same Next app ID,
+signing identity and local stores are retained; CI now also checks upgrade
+compatibility against v0.15/debug23. Do not uninstall or clear storage to update.
+
+Email confirmation still redirects to the Supabase project's configured Site URL.
+If that is localhost, confirmation can succeed before the browser shows a failed
+redirect. Return to the app and sign in. Do not share the full redirect URL: it can
+contain auth tokens. A hosted confirmation landing page/deep link is not added by
+this revision, and no Supabase settings/migrations are changed.
+
 ## Version 0.15 debug — My Ring text-sharing preview
 
 Debug branch only; `main` and its release are unchanged. Optional email accounts,

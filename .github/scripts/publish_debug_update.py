@@ -1,0 +1,121 @@
+"""Publish only verified debug builds. Never overwrite an existing release or main."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+
+REPO = 'idkwhatimdoinghelp25/RallyRun'
+API = 'https://api.github.com/repos/' + REPO
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def api(method, path, body=None, content_type='application/json'):
+    url = path if path.startswith('https://') else API + path
+    parsed = urllib.parse.urlsplit(url)
+    assert parsed.scheme == 'https' and parsed.hostname in ('api.github.com','uploads.github.com') and parsed.username is None
+    assert parsed.path.startswith('/repos/' + REPO + '/')
+    data = body if isinstance(body, bytes) else None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(url, data=data, method=method, headers={
+        'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+        'Accept': 'application/vnd.github+json', 'Content-Type': content_type,
+        'User-Agent': 'RallyRun-Debug-Publisher'})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request,timeout=90) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        if method == 'GET' and error.code == 404:
+            return None
+        raise RuntimeError(f'GitHub {method} failed: HTTP {error.code}') from None
+
+def main():
+    assert os.environ['GITHUB_REPOSITORY'] == REPO
+    assert os.environ['GITHUB_REF'] == 'refs/heads/aria/map-first'
+    sha = os.environ['GITHUB_SHA']
+    assert re.fullmatch('[0-9a-f]{40}',sha)
+    main_before = api('GET','/git/ref/heads/main')['object']['sha']
+    tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/35.0.0'
+    apk = Path('app/build/outputs/apk/debug/app-debug.apk')
+    cert_text = subprocess.check_output([str(tools/'apksigner'),'verify','--print-certs',str(apk)],text=True)
+    certs = re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})',cert_text)
+    assert len(certs) == 1, 'Expected one known APK signer'
+    badging = subprocess.check_output([str(tools/'aapt'),'dump','badging',str(apk)],text=True)
+    package = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",badging)
+    assert package and package.group(1) == 'com.krabz.rallyrun.next'
+    code = int(package.group(2)); version = package.group(3)
+    assert re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}',version)
+    minimum = int(re.search(r"sdkVersion:'(\d+)'",badging).group(1))
+    tag = 'debug-v' + version
+    apk_name = 'RallyRun-Next-' + tag + '.apk'
+    apk_bytes = apk.read_bytes()
+    manifest = {
+        'schema':1,'channel':'debug','release_tag':tag,
+        'application_id':package.group(1),'version_code':code,'version_name':version,
+        'minimum_sdk':minimum,'signing_cert_sha256':certs[0].lower(),
+        'apk_name':apk_name,'apk_url':f'https://github.com/{REPO}/releases/download/{tag}/{apk_name}',
+        'apk_sha256':hashlib.sha256(apk_bytes).hexdigest(),'source_commit':sha,
+    }
+    assets = {
+        apk_name:(apk_bytes,'application/vnd.android.package-archive'),
+        'update.json':((json.dumps(manifest,indent=2)+'\n').encode(),'application/json'),
+        'SHA256SUMS.txt':((manifest['apk_sha256']+'  '+apk_name+'\n').encode(),'text/plain'),
+        'build-compatibility.txt':((apk.parent/'build-compatibility.txt').read_bytes(),'text/plain'),
+    }
+    # Publishing happens after test/signature/compatibility and artifact steps succeed.
+    release = next((r for r in api('GET','/releases?per_page=100') if r['tag_name']==tag),None)
+    if release:
+        assert release['target_commitish'] == sha, 'Version already belongs to another commit: bump versionCode/versionName'
+    else:
+        release = api('POST','/releases',{
+            'tag_name':tag,'target_commitish':sha,'name':'RallyRun Next '+version+' — Debug preview',
+            'draft':True,'prerelease':True,'make_latest':'false',
+            'body':f'''Debug channel only. Main and its releases are unchanged.
+
+Download **{apk_name}**, not a source-code archive. Install over RallyRun Next;
+do not uninstall or clear app storage. Older Preview installs remain separate.
+
+Passed Android unit tests, APK signature verification and the upgrade baselines
+listed in build-compatibility.txt. These are automated checks, not full device
+or on-road certification. Test-signed preview, not a Google Play release.
+
+See README and supabase/README.md at commit `{sha}` for features and limitations.
+My Ring is still text-only; existing local items are never automatically uploaded.
+The app checks published debug release metadata through GitHub; installation is
+always manual and Android-controlled. CI artifacts alone are not update offers.
+
+Build: https://github.com/{REPO}/actions/runs/{os.environ['GITHUB_RUN_ID']}
+''',
+        })
+    rid = release['id']
+    upload = release['upload_url'].split('{')[0]
+    existing = api('GET',f'/releases/{rid}/assets')
+    for name,(content,mime) in assets.items():
+        digest = 'sha256:' + hashlib.sha256(content).hexdigest()
+        prior = next((a for a in existing if a['name']==name),None)
+        if prior:
+            assert prior['state']=='uploaded' and prior['size']==len(content) and prior.get('digest')==digest, 'Existing release asset differs; refusing to overwrite'
+        else:
+            assert release['draft'], 'Published release is incomplete; refusing to mutate it'
+            api('POST',upload+'?'+urllib.parse.urlencode({'name':name}),content,mime)
+    verified_assets = api('GET',f'/releases/{rid}/assets')
+    for name,(content,_) in assets.items():
+        a = next(a for a in verified_assets if a['name']==name)
+        assert a['state']=='uploaded' and a['size']==len(content) and a.get('digest')=='sha256:'+hashlib.sha256(content).hexdigest()
+    if release['draft']:
+        api('PATCH',f'/releases/{rid}',{'draft':False,'prerelease':True,'make_latest':'false'})
+    published = api('GET','/releases/tags/'+tag)
+    assert published and not published['draft'] and published['prerelease']
+    assert api('GET','/git/ref/tags/'+tag)['object']['sha']==sha
+    assert api('GET','/git/ref/heads/main')['object']['sha']==main_before
+    print('::notice title=Published debug update::'+published['html_url'])
+    with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
+        summary.write(f'## Debug update published\n[{apk_name}]({manifest["apk_url"]})\n\n[{tag}]({published["html_url"]})\n')
+
+if __name__=='__main__':
+    main()
