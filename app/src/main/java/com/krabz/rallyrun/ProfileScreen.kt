@@ -146,6 +146,10 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
             }
         }
         if (c.fields.isEmpty() && c.memories.isEmpty()) body.addView(text("No spec sheet needed. Add a story or some photos whenever you feel like it.",15f,true))
+        body.addView(button("Delete car…") {
+            confirmation=DeleteCollectionItem.show(host,"car",c.id,c.title,
+                { store.removeCar(c.id) },{ editor?.dismiss();pauseRingMedia();garage() })
+        })
         display(root,body)
     }
     private fun openMedia(m: TripMemory) {

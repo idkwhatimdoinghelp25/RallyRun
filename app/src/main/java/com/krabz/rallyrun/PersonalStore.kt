@@ -20,6 +20,11 @@ class PersonalStore(context: Context) {
     fun add(car: GarageCar) {
         val state=read();require(state.cars.none { it.id==car.id });write(state.copy(cars=state.cars+car))
     }
+    /** Only after explicit confirmation; trips retain their recorded car text. */
+    fun removeCar(id: String) {
+        write(CollectionActions.removeCar(read(),id))
+        check(read().cars.none { it.id==id }) { "Could not verify car deletion. Refresh and retry." }
+    }
     fun car(id: String, change: (GarageCar) -> GarageCar) {
         val state=read();val original=state.cars.firstOrNull { it.id==id } ?: error("Car not found. Existing entries were kept.")
         val updated=PersonalEdits.car(change(original));require(updated.id==original.id)

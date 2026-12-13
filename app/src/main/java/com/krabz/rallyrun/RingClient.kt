@@ -254,6 +254,16 @@ class RingClient(context: Context) {
         val confirmed=JSONArray(request("/rest/v1/ring_posts?select=*&id=eq.$id",token=s.getString("access_token"))).getJSONObject(0)
         check(confirmed.getString("title")==p.title && confirmed.getString("body")==p.body && confirmed.getBoolean("is_shared")) { "Could not verify publication. Refresh before retrying." }
     }
+    /** Called only from the confirmed combined-delete action, before local removal. */
+    fun stopSharingSource(kind: String, sourceId: String)=synchronized(lock) {
+        require(kind in listOf("trip","car"));java.util.UUID.fromString(sourceId)
+        val owner=me()
+        val query="owner_id=eq.$owner&kind=eq.$kind&source_id=eq.$sourceId&is_shared=eq.true"
+        val before=rows("ring_posts",query)
+        val matches=CollectionActions.matching((0 until before.length()).map { before.getJSONObject(it) },owner,kind,sourceId)
+        for(post in matches) hide(post.getString("id"))
+        check(rows("ring_posts",query).length()==0 && me()==owner) { "Could not verify sharing stopped. Your local entry was kept." }
+    }
     fun hide(id: String)=synchronized(lock) {
         val s=session();java.util.UUID.fromString(id)
         val result=request("/rest/v1/ring_posts?id=eq.$id&owner_id=eq.${s.getString("user_id")}","PATCH",JSONObject().put("is_shared",false),s.getString("access_token"),"return=representation")

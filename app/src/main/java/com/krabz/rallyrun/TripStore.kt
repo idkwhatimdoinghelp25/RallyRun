@@ -60,6 +60,12 @@ class TripStore(context: Context) {
         val changed = TripEdits.apply(old,edited.title,edited.car,edited.coverUri,edited.notes,edited.memories,edited.carAsked)
         write(s.active,s.pending,s.saved.map { if (it.id == id) changed else it });return changed
     }
+    /** Only after explicit confirmation; preserves active/pending trips and original media. */
+    fun removeSaved(id: String) {
+        val changed=CollectionActions.removeTrip(read(),id)
+        write(changed.active,changed.pending,changed.saved)
+        check(read().saved.none { it.id==id }) { "Could not verify drive deletion. Refresh and retry." }
+    }
     fun savePending() {
         val s = read(); val trip = s.pending ?: return
         require(s.saved.size < 1000 || s.saved.any { it.id == trip.id }) { "Stats is full (1,000 trips). Your pending trip was kept; no saved trips were removed." }

@@ -159,6 +159,11 @@ class StatsScreen(private val host: Activity, private val routeNotes: () -> Unit
             addView(text("Linked originals, not copied into RallyRun. Tap to open with a viewer on your phone.",12f,true))
             for (memory in trip.memories) addView(button("${if (memory.mime.startsWith("video/")) "▶" else "▧"}  ${memory.name}") { openMemory(memory) })
             addView(text("Measurements & recording details",21f));addView(text(StatsText.detail(trip,imperial),14f,true))
+            addView(button("Delete trip…") {
+                confirmation=DeleteCollectionItem.show(host,"trip",trip.id,trip.title,
+                    { TripStore(host).removeSaved(trip.id) },
+                    { editor?.dismiss();dialog.dismiss();refresh() })
+            })
         }
         root.addView(ScrollView(host).apply { addView(body) },LinearLayout.LayoutParams(-1,0,1f))
         dialog.setContentView(root);dialog.show();dialog.window?.setLayout(-1,-1);root.requestApplyInsets()

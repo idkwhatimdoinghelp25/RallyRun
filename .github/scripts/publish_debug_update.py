@@ -85,6 +85,19 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Trips AND Garage now have confirmed deletion: open a saved trip/car, scroll to
+Delete trip / Delete car. Cancel keeps everything; Delete from phone removes
+only this local entry; Stop sharing & delete first verifies sharing stopped
+for this exact item in the current Friends account, then deletes locally.
+Cloud failures keep the local entry. Local-only deletion does NOT stop sharing.
+Neither option deletes original photos/videos, other entries, the profile or
+active/pending trips. Historical trips keep their car text when a car is deleted.
+Stopped/previously hidden trips and cars now leave your own shared collection
+and its counts too, not just friends' access. Re-share from the local item using
+Share a trip/car. Hidden cloud files remain private, not erased; downloaded
+copies and sharing from other accounts/devices cannot be recalled. No new SQL.
+Confirmation/cancel, restart, offline retry and two-phone behavior need device checks.
+
 Profile-first friends: tap a friend's name to see their shared name, circular
 profile picture, banner and nonempty bio/info immediately, with Garage and Trips
 buttons beneath. No redundant Profile button or extra profile-card page. Missing

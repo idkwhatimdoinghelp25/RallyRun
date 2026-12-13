@@ -274,9 +274,10 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
             show(s)
         })
         if(!accepted) { body.addView(text("This friendship is no longer active. Nothing is available to open."));return }
-        val posts=items(s.posts).filter { it.getString("owner_id")==owner && (own || it.getBoolean("is_shared")) }
+        val ownerPosts=items(s.posts).filter { it.getString("owner_id")==owner && (own || it.getBoolean("is_shared")) }
+        val posts=CollectionActions.shared(ownerPosts,owner)
         if(selectedCategory==null) {
-            val profile=RingProfilePage.header(owner,own,nickname,posts,items(s.media))
+            val profile=RingProfilePage.header(owner,own,nickname,ownerPosts,items(s.media))
             body.addView(RingCardViews(host,covers).profileHeader(profile) { openSharedMedia(it) })
             val collections=LinearLayout(host).apply { orientation=LinearLayout.HORIZONTAL }
             for(kind in RingProfilePage.collections) collections.addView(button("${RingCards.category(kind)}\n${posts.count { it.getString("kind")==kind }} ${if(own) "items" else "shared"}") {
@@ -287,7 +288,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
             body.addView(collections)
             if(own) {
                 body.addView(text("This is the profile your friends open by tapping your name. Only explicitly shared details and pictures appear; local changes need Update.",true))
-                val profilePost=RingProfilePage.post(owner,true,posts)
+                val profilePost=RingProfilePage.post(owner,true,ownerPosts)
                 if(profilePost==null) body.addView(button("Share my profile with friends…") { choosePublication("profile") })
                 else ownerCardControls(profilePost,s)
                 body.addView(button("Update shared cards from this phone…") { updateSharedCards(posts.filter { it.getBoolean("is_shared") }) })
@@ -336,8 +337,8 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
             previewFullCard(RingPublication(p.getString("kind"),p.getString("source_id"),p.getString("title"),p.getString("body")))
         })
         if(p.getBoolean("is_shared")) body.addView(button("Stop sharing ${if(p.getString("kind")=="profile") "my profile" else "this item"}…") {
-            confirm("Stop sharing?","Hides this item from friends. Local originals and private cloud files stay. Downloaded copies cannot be recalled.","Stop sharing") {
-                work("Stopping sharing…",{ client.hide(p.getString("id")) }) { pauseMedia();reload() }
+            confirm("Stop sharing?","Removes this item from your shared collection and stops friends' authorized access. It stays in your local Trips or Garage. Private cloud files stay; downloaded copies cannot be recalled.","Stop sharing") {
+                work("Stopping sharing…",{ client.hide(p.getString("id")) }) { selectedPost=null;collectionPage=0;pauseMedia();reload() }
             }
         })
     }

@@ -1,5 +1,26 @@
 # RallyRun — Android prototype
 
+## Version 0.22 debug — a way out for Trips and Garage
+
+- Stopping sharing removes a trip or car from your own shared collection and
+  its counts as well as stopping friends' authorized access. Existing hidden
+  entries are filtered out automatically; local originals remain available.
+- **Trips → open trip → Delete trip…** and **Profile → Garage → open car →
+  Delete car…** use the same confirmation with Cancel, Delete from phone, and
+  Stop sharing & delete. No deletion happens merely by opening a page/dialog.
+- Delete from phone is permanently local-only and works offline; it does not
+  claim to stop cloud sharing. The combined action requires the Friends account
+  that shared the item, stops and verifies sharing for that exact owner/kind/
+  source ID, then deletes the local entry. Failed cloud verification keeps the
+  local entry for retry. If the later local write fails, sharing remains stopped
+  and local deletion can be retried. Other accounts/devices and downloaded
+  copies cannot be recalled. Hidden cloud records/files are retained, not erased.
+- Original photos/videos are never deleted. Other trips/cars, the profile,
+  pending and active trips are preserved. Deleting a garage entry does not edit
+  the recorded car text in old trips. Local commits retain disk-failure rollback.
+- No SQL, uninstall, main-branch or Auth/email changes. Confirm/cancel, offline
+  failure/retry, app restart and two-phone sharing still require device checks.
+
 ## Version 0.21 debug — a friend's name opens their actual shared profile
 
 - Accepted friend rows show their name. Tapping it opens a profile header with
