@@ -22,6 +22,7 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
     private val images=TripImages(host)
     private var editor: Dialog?=null
     private var confirmation: Dialog?=null
+    private var ring: MyRingScreen?=null
     private fun dp(n: Int)=(host.resources.displayMetrics.density*n).toInt()
     private fun column()=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL }
     private fun text(value: String, size: Float=15f, muted: Boolean=false)=TextView(host).apply {
@@ -90,10 +91,11 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
             body.addView(text("A nickname, a photo, a story—or keep it simple. You choose what belongs here.",15f,true))
         }
         body.addView(button("Edit profile · photos & info") { editProfile() })
+        body.addView(button("My Ring · optional private sharing") { ring?.dismiss();ring=MyRingScreen(host).also { it.show() } })
         body.addView(text("Your collection",22f))
         body.addView(button("Trips  →  Your roadbook") { trips() })
         body.addView(button("Garage  →  ${s.cars.size} ${if (s.cars.size==1) "car" else "cars"}") { garage() })
-        body.addView(text("Local-only. No account, followers or public posting. Your profile, cars and trips aren't uploaded. Linked photos/videos stay in their original locations.",12f,true))
+        body.addView(text("This profile and collection stay on this phone. Optional My Ring sharing uploads only text you explicitly preview and publish. Linked photos/videos stay local; signing in alone uploads none of these items.",12f,true))
         display(root,body)
     }
     private fun garage() {
@@ -219,5 +221,5 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
             })
         }
     }
-    override fun dismiss() { confirmation?.dismiss();editor?.dismiss();images.close();super.dismiss() }
+    override fun dismiss() { ring?.dismiss();confirmation?.dismiss();editor?.dismiss();images.close();super.dismiss() }
 }

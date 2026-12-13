@@ -1,5 +1,19 @@
 # RallyRun — Android prototype
 
+## Version 0.15 debug — My Ring text-sharing preview
+
+Debug branch only; `main` and its release are unchanged. Optional email accounts,
+private invite-code requests, mutual acceptance, remove/block and explicit
+preview-before-publish text snapshots. Existing local stores, package ID and
+signing identity are unchanged. No automatic sync and no photo/video uploads.
+Dedicated VIN/registration fields, GPS tracks, speed and media URIs are excluded.
+Each accepted direct connection can read all currently shared items; there is
+no transitive access. This is not a public-release-ready social feature.
+
+**Backend setup is required:** see [supabase/README.md](supabase/README.md) for the
+additive SQL migration, permission tests, known limitations and parked phone
+checks. The APK never applies database migrations or includes administrator keys.
+
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
 Version 0.14 debug installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
