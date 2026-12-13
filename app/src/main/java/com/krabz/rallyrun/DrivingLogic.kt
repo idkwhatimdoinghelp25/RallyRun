@@ -14,6 +14,7 @@ object DrivingGps {
     fun display(mps: Double?, imperial: Boolean): String = mps?.let {
         (it*(if (imperial) 2.236936292 else 3.6)).roundToInt().toString()
     } ?: "—"
+    fun guidanceFresh(f: TripFix,now: Long): Boolean = fresh(f,now) && now-f.timeMs<=2_000
 }
 
 data class LiveGuidance(val status: String, val speech: String? = null)
@@ -56,7 +57,7 @@ class LiveRouteGuide(private val path: ReplayPath, private val cues: List<BendCu
         return best
     }
     fun update(f: TripFix, now: Long, imperial: Boolean, personality: String, rally: Boolean): LiveGuidance {
-        if (!DrivingGps.fresh(f,now)) return quiet("Callouts paused · GPS unavailable or inaccurate")
+        if (!DrivingGps.guidanceFresh(f,now)) return quiet("Callouts paused · GPS unavailable or inaccurate")
         val last=previous
         if (last!=null && f.timeMs<=last.timeMs) return LiveGuidance("Waiting for a new GPS fix")
         val matched=match(f) ?: return quiet("Callouts paused · off route or route position uncertain. No automatic rerouting.")
@@ -84,7 +85,8 @@ class LiveRouteGuide(private val path: ReplayPath, private val cues: List<BendCu
         val next=cues[nextIndex];val ahead=next.distance-matched.progress
         val phrase=CoDriver.phrase(next,personality,rally,cues.getOrNull(nextIndex+1))
         val distance=CoDriver.distance(ahead,imperial)
-        if (ahead<max(25.0,speed*2)) {
+        // Account for even a short fix delay rather than reading a turn already reached.
+        if (ahead<max(25.0,speed*(2+(now-f.timeMs)/1000.0))) {
             announced.add(nextIndex)
             return LiveGuidance("Cue too close for a timely callout · follow the road and signs")
         }

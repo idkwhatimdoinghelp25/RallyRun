@@ -80,7 +80,7 @@ class MainActivity : Activity(), LocationListener {
             if (!foreground) return
             refreshDrivingUi()
             val now=android.os.SystemClock.elapsedRealtime()
-            if (activeTrip!=null && plannedTrip && (drivingFix==null || !DrivingGps.fresh(drivingFix!!,now))) {
+            if (activeTrip!=null && plannedTrip && (drivingFix==null || !DrivingGps.guidanceFresh(drivingFix!!,now))) {
                 liveGuide?.pause();driveSpeech?.stop()
                 latestGuidance="Callouts paused · waiting for fresh, accurate GPS"
                 refreshDrivingUi()
@@ -214,7 +214,7 @@ class MainActivity : Activity(), LocationListener {
             style.getLayerAs<CircleLayer>("destination-dot")?.setProperties(circleColor(appearance.route))
             style.getLayerAs<CircleLayer>("replay-dot")?.setProperties(circleColor(accent))
         }
-        routeDistance?.let { status.text = "${distanceLabel(it)} · about ${(routeSeconds / 60).toInt()} min\nRoute ready · replay available below." }
+        routeDistance?.let { status.text = "${distanceLabel(it)} · about ${(routeSeconds / 60).toInt()} min\nStart planned trip for GPS callouts · replay is simulation." }
         updateTripUi()
         refreshDrivingUi()
         if (foreground && preferences.getString("speed_bubble","trips")=="always") beginLocation()
@@ -400,7 +400,7 @@ class MainActivity : Activity(), LocationListener {
         }
         themed(status, "muted")
         bottom.addView(status)
-        routeButton = button("Preview route  →") { previewRoute() }.apply {
+        routeButton = button("Plan route  →") { previewRoute() }.apply {
             textSize = 16f
             setTextColor(ink)
             background = rounded(accent, 16)
@@ -412,10 +412,12 @@ class MainActivity : Activity(), LocationListener {
         })
         replayButton = button("Replay route  ·  simulation") { startReplay() }.apply { visibility = View.GONE }
         bottom.addView(replayButton, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
-        recordTripButton = button("Start planned trip · GPS + callouts") { tripAction(true) }.apply { visibility = View.GONE }
-        bottom.addView(recordTripButton,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(8) })
-        justDriveButton=button("Just drive · no destination needed") { tripAction(false) }
-        bottom.addView(justDriveButton,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(8) })
+        val drivingActions=LinearLayout(this)
+        recordTripButton = button("Start planned trip") { tripAction(true) }.apply { visibility = View.GONE }
+        drivingActions.addView(recordTripButton,LinearLayout.LayoutParams(0,dp(48),1f).apply { rightMargin=dp(4) })
+        justDriveButton=button("Just drive") { tripAction(false) }.apply { contentDescription="Just drive. Record GPS stats without a destination or route callouts." }
+        drivingActions.addView(justDriveButton,LinearLayout.LayoutParams(0,dp(48),1f))
+        bottom.addView(drivingActions,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(8) })
         val controls = LinearLayout(this)
         fun addControl(view: View, last: Boolean = false) {
             controls.addView(view, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
@@ -792,7 +794,7 @@ class MainActivity : Activity(), LocationListener {
                         map?.style?.getSourceAs<GeoJsonSource>("route")?.setGeoJson(LineString.fromLngLats(points))
                         val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.latitude(), it.longitude()) }).build()
                         map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, dp(40)))
-                        status.text = "${distanceLabel(routeDistance!!)} · about ${(routeSeconds / 60).toInt()} min\nRoute ready · replay available below."
+                        status.text = "${distanceLabel(routeDistance!!)} · about ${(routeSeconds / 60).toInt()} min\nStart planned trip for GPS callouts · replay is simulation."
                     }
                 }
             } catch (e: Exception) {
@@ -1176,7 +1178,7 @@ class MainActivity : Activity(), LocationListener {
         recordTripButton.text = when {
             trip != null -> "End trip · ${distanceLabel(trip.metres)} · ${StatsText.duration(trip.durationMs)}"
             pendingTrip != null -> "Review finished trip"
-            else -> "Start planned trip · GPS + callouts"
+            else -> "Start planned trip"
         }
         if (::justDriveButton.isInitialized) justDriveButton.visibility=if (trip==null && pendingTrip==null) View.VISIBLE else View.GONE
         replayButton.isEnabled = activeTrip == null
@@ -1232,6 +1234,7 @@ class MainActivity : Activity(), LocationListener {
                 driveSpeech?.close();driveSpeech=if (planned) DriveSpeech(this) else null
                 latestGuidance=if (liveGuide!=null) "Waiting for fresh GPS and forward route match" else "Callouts unavailable for this route; GPS stats still record"
                 drivingFix=null
+                following=true;followButton.text="Follow: on";followButton.setTextColor(appearance.accentInk)
                 lastTripCheckpoint = now
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 beginLocation();updateTripUi()

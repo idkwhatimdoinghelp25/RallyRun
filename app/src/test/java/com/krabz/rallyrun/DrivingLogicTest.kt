@@ -72,6 +72,18 @@ class DrivingLogicTest {
         val g=guide();val r=update(g,fix(100.0),10_000)
         assertNull(r.speech);assertTrue(r.status.startsWith("Callouts paused"))
     }
+    @Test fun guidanceUsesStricterFreshnessThanTheSpeedDisplay() {
+        val f=fix(100.0)
+        assertNotNull(DrivingGps.speed(f,3_001))
+        assertFalse(DrivingGps.guidanceFresh(f,3_001))
+        assertNull(update(guide(),f,3_001).speech)
+    }
+    @Test fun delayedFixCannotReadATurnAlreadyTooClose() {
+        val g=guide();update(g,fix(120.0,speed=20.0))
+        val f=fix(140.0,2_000,speed=20.0)
+        val r=update(g,f,4_000)
+        assertNull(r.speech);assertTrue(r.status.contains("too close"))
+    }
     @Test fun offRouteIsSilentAndRequiresReacquisition() {
         val g=guide();update(g,fix(60.0))
         val result=update(g,fix(70.0,2_000,y=100.0))

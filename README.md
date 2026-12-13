@@ -35,7 +35,7 @@ update. Version 0.12 is intended to update those versions, preserving preference
   displayed on the map does not enable callouts for a Just drive session.
 - **Start planned trip** uses the planned geometry and router maneuvers plus
   approximate map bends for experimental live GPS-matched cues. Requires fresh
-  satellite fixes (up to 5s old, accuracy <=25m), successive forward fixes,
+  satellite fixes (up to 2s old for speech, accuracy <=25m), successive forward fixes,
   usable reported GPS speed and unambiguous route projection. Off-route,
   ambiguity, wrong direction, jumps, GPS gaps or stale location mute speech.
   Cues too late to announce are dropped; no backlog, no automatic rerouting,
@@ -62,7 +62,7 @@ update. Version 0.12 is intended to update those versions, preserving preference
 - **GPS speed bubble:** during trips by default, or off/always on map; left/right,
   three sizes, circle/soft square, three fonts, theme-following or custom opaque
   background/text/border hex colours. Uses the app's km/h/mph preference. Missing,
-  stale, inaccurate or unreliable GPS speed shows a dash, not a false zero.
+  stale (over 5s), inaccurate or unreliable GPS speed shows a dash, not a false zero.
   In-app only, hidden in replay, no overlay permission. It's an estimate, NOT
   a speed limit, compliance indicator or calibrated vehicle speedometer.
 - GPS stats storage/signing/package are unchanged. Incremented versionCode 14;
