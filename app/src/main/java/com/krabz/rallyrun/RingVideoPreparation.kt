@@ -5,6 +5,7 @@ import android.media.MediaCodec
 import android.media.MediaDataSource
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import java.io.File
 import java.nio.ByteBuffer
@@ -57,18 +58,25 @@ object RingVideoPreparation {
         try {
             extractor.setDataSource(source)
             require(extractor.trackCount in 1..16) { "Unsupported MP4 tracks." }
-            val selected=mutableListOf<Int>();var videos=0;var audios=0;var rotation=0
+            val selected=mutableListOf<Int>();var videos=0;var audios=0
             for(i in 0 until extractor.trackCount) {
                 val format=extractor.getTrackFormat(i);val mime=format.getString(MediaFormat.KEY_MIME).orEmpty()
                 if(mime.startsWith("video/") || mime.startsWith("audio/")) {
                     if(mime.startsWith("video/")) {
                         videos++
-                        if(format.containsKey("rotation-degrees")) rotation=format.getInteger("rotation-degrees")
                     } else audios++
                     selected.add(i)
                 } // timed GPS, subtitles, thumbnails and other data tracks are deliberately not copied
             }
             require(videos==1 && audios<=1) { "Choose a single-video MP4 with at most one audio track." }
+            // Extractor formats do not consistently expose the container display matrix.
+            // Read ONLY geometry through the retriever; never copy its other metadata.
+            val retriever=MediaMetadataRetriever()
+            val rotation=try {
+                retriever.setDataSource(source)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()
+                    ?: 0
+            } finally { retriever.release() }
             require(rotation in listOf(0,90,180,270)) { "Unsupported video rotation." }
             // MediaMuxer requires a seekable output. Only a new app-private cache file is used.
             val file=File.createTempFile("ring-scrub-",".mp4",context.cacheDir);output=file

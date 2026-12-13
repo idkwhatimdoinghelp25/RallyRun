@@ -69,7 +69,9 @@ class VideoPrivacyDeviceTest {
     @Test fun portraitRotationIsPreserved() {
         val raw=fixture("rotated.mp4");val clean=RingVideoPreparation.scrub(context,raw)
         fun rotation(bytes: ByteArray): String? { val r=MediaMetadataRetriever();try { r.setDataSource(Source(bytes));return r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) } finally { r.release() } }
-        assertEquals("90",rotation(raw));assertEquals("90",rotation(clean));assertEquals(packets(raw),packets(clean));assertPrivateTagsAbsent(clean)
+        assertEquals("Fixture must really be portrait", "90",rotation(raw))
+        assertEquals("Prepared video must keep portrait orientation", "90",rotation(clean))
+        assertEquals(packets(raw),packets(clean));assertPrivateTagsAbsent(clean)
     }
     @Test fun videoWithoutAudioStillWorks() {
         val raw=fixture("silent.mp4");val clean=RingVideoPreparation.scrub(context,raw)
