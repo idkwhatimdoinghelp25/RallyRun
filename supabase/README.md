@@ -1,3 +1,41 @@
+# Email capacity and truthful counters (v0.20 investigation)
+
+No live email configuration is changed by this release. As checked against the
+official Supabase Auth docs, the built-in sender allows only **2 Auth emails per
+hour per project on every plan**, and only to project-team addresses. A paid
+Supabase upgrade does not lift that built-in limit. Custom SMTP or the Send Email
+hook is supported on the Free plan; the chosen sender has its own quota and
+sender/domain verification requirements. Free email-provider service does not
+necessarily include a free sending domain.
+
+For roughly ten new users/hour, configure a suitable sender first, retain email
+confirmation, then set Authentication's email rate limit high enough for signup
+confirmations **plus recovery, resends and other Auth emails**. Ten outgoing
+emails/hour is not a guarantee of ten successful signups/hour. Dashboard SMTP
+setup currently defaults to 30 messages/hour; verify the actual setting rather
+than assuming it. No credentials should go into the APK, repository or chat.
+
+A truthful shared UI counter needs a server-authoritative event ledger and
+aggregate status endpoint. Public Supabase Auth does not expose a live remaining
+email-quota/reset counter to the mobile client. Logging only this phone's Create
+account taps is not a project counter and will be wrong after another phone,
+resend, recovery request, network retry or failed delivery.
+
+Choose whether the desired policy counts signup attempts, accepted new users,
+or accepted outgoing email requests. Implement that policy at the trusted server
+boundary (for example a verified Send Email hook for email admission), including
+atomic reservation, retry/idempotency handling and non-double-counting failures.
+Expose only aggregate counts and server timestamps, never email addresses or
+admin credentials, to the unauthenticated status screen. Distinguish this app's
+admission budget from the provider's independent limits and actual delivery.
+Use **Next slot available in …** for rolling windows; do not imply that every
+slot resets at the top of an hour. Unknown/unavailable status must not become a
+made-up `10 left` or one-hour countdown. No such counter/backend is installed yet.
+
+References:
+- https://supabase.com/docs/guides/auth/auth-smtp
+- https://supabase.com/docs/guides/auth/rate-limits
+
 # v0.19 shared cards — no new database migration
 
 If the v0.17 Friends/media migration and founder alias already succeeded, leave

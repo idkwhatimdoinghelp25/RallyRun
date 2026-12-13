@@ -28,6 +28,14 @@ object UpdatePolicy {
         if ("update.json" in names && p.apkName in names) p else null
     }.distinctBy { it.tag }
 
+    /** Compare every complete release in the bounded feed, not just its first four entries.
+     * Failed fetches deliberately propagate: an older cached offer is not proof of latest.
+     */
+    fun newest(releases: JSONArray,load: (UpdatePointer) -> String,installedCode: Long,
+               packageName: String,certificates: Set<String>,sdk: Int): UpdateOffer? =
+        pointers(releases).mapNotNull { p -> offer(load(p),p,installedCode,packageName,certificates,sdk) }
+            .maxByOrNull { it.code }
+
     fun offer(raw: String,p: UpdatePointer,installedCode: Long,packageName: String,certificates: Set<String>,sdk: Int): UpdateOffer? = try {
         val m=JSONObject(raw);val code=m.getLong("version_code")
         val digest=m.getString("apk_sha256").lowercase()

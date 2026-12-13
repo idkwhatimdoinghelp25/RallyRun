@@ -41,7 +41,8 @@ class AppUpdates(private val host: Activity,private val safeToPrompt: () -> Bool
             require(url.host in setOf("api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"))
             val c=url.openConnection() as HttpURLConnection
             try {
-                c.connectTimeout=8000;c.readTimeout=8000;c.instanceFollowRedirects=false
+                c.connectTimeout=8000;c.readTimeout=8000;c.instanceFollowRedirects=false;c.useCaches=false
+                c.setRequestProperty("Cache-Control","no-cache")
                 c.setRequestProperty("User-Agent","RallyRun-Next-Update-Check")
                 c.setRequestProperty("Accept",if (url.host=="api.github.com") "application/vnd.github+json" else "application/json")
                 val code=c.responseCode
@@ -64,7 +65,7 @@ class AppUpdates(private val host: Activity,private val safeToPrompt: () -> Bool
         if (safeToPrompt()) {
             if (manual) {
                 if (offer==null) Toast.makeText(host,"No newer compatible published debug build found. CI artifacts are not update releases.",Toast.LENGTH_LONG).show()
-                else details()
+                else showDetails()
             } else onOffer(offer?.takeIf { it.code>prefs.getLong("skip_code",0) })
         }
     }
@@ -79,6 +80,7 @@ class AppUpdates(private val host: Activity,private val safeToPrompt: () -> Bool
         if (closed || busy) return
         if (manual && !safeToPrompt()) { Toast.makeText(host,"End the trip and check updates while parked.",Toast.LENGTH_LONG).show();return }
         busy=true
+        if (manual) { available=null;prompt?.dismiss();prompt=null;onOffer(null) }
         if (manual) Toast.makeText(host,"Checking published debug updates…",Toast.LENGTH_SHORT).show()
         worker.execute {
             val result=runCatching {
@@ -88,19 +90,19 @@ class AppUpdates(private val host: Activity,private val safeToPrompt: () -> Bool
                     val tag=prefs.getString("cached_tag",null)
                     if (raw!=null && tag!=null) UpdatePolicy.pointer(tag)?.let { validate(raw,it) } else null
                 } else {
-                    prefs.edit().putLong("last_check",now).apply()
                     // GitHub defaults to newest-created releases. Scan two bounded pages.
-                    val candidates=mutableListOf<UpdatePointer>()
+                    val candidates=JSONArray()
                     for (page in 1..2) {
                         val releases=JSONArray(fetch("https://api.github.com/repos/idkwhatimdoinghelp25/RallyRun/releases?per_page=20&page=$page",512*1024))
-                        candidates.addAll(UpdatePolicy.pointers(releases))
+                        for (i in 0 until releases.length()) candidates.put(releases.get(i))
                         if (releases.length()<20) break
                     }
-                    val offers=candidates.distinctBy { it.tag }.take(4).mapNotNull { p ->
-                        validate(fetch(p.manifestUrl,16384),p)
-                    }
-                    val best=offers.maxByOrNull { it.code }
-                    if (best!=null) prefs.edit().putString("cached_manifest",best.raw).putString("cached_tag",best.pointer.tag).apply()
+                    val best=UpdatePolicy.newest(candidates,{ p -> fetch(p.manifestUrl,16384) },
+                        installedCode,host.packageName,certificates(),Build.VERSION.SDK_INT)
+                    val edit=prefs.edit().putLong("last_check",now)
+                    if (best!=null) edit.putString("cached_manifest",best.raw).putString("cached_tag",best.pointer.tag)
+                    else edit.remove("cached_manifest").remove("cached_tag")
+                    edit.apply()
                     best
                 }
             }
@@ -108,17 +110,21 @@ class AppUpdates(private val host: Activity,private val safeToPrompt: () -> Bool
                 busy=false
                 if (!closed && !host.isDestroyed && !host.isFinishing) result.fold(
                     onSuccess={ notifyOffer(it,manual) },
-                    onFailure={ if (manual && safeToPrompt()) Toast.makeText(host,"Could not check updates. Check your connection and try again later. Your app still works offline.",Toast.LENGTH_LONG).show() }
+                    onFailure={ if (manual && safeToPrompt()) Toast.makeText(host,"Could not confirm the latest update. No older download substituted. Check your connection and try again; your app still works offline.",Toast.LENGTH_LONG).show() }
                 )
             }
         }
     }
     fun details() {
+        // The banner may contain yesterday's offer: refresh before opening any download.
+        check(true)
+    }
+    private fun showDetails() {
         val offer=available ?: return
         if (!safeToPrompt()) return
         prompt?.dismiss()
         prompt=AlertDialog.Builder(host).setTitle("RallyRun Next ${offer.pointer.version} available")
-            .setMessage("Debug preview · version code ${offer.code}\n\nDownload only ${offer.pointer.apkName} from this project's GitHub release. Keep the existing app installed. Android will check the APK signature/package and ask before installing.\n\nThis metadata matches this app's package, signer and Android version; the app does not download or hash the APK itself.\n\nAPK SHA-256:\n${offer.sha256}")
+            .setMessage("Latest compatible debug build found · version code ${offer.code}\n\nUpdate directly from your installed version to ${offer.pointer.version}; intermediate versions are not required. Download only ${offer.pointer.apkName} from this project's GitHub release. Keep the existing app installed. Android checks the APK signature/package and asks before installing.\n\nChecked the published releases in the newest 40 feed entries, not unfinished CI builds. This metadata matches this app's package, signer and Android version; the app does not download or hash the APK itself.\n\nAPK SHA-256:\n${offer.sha256}")
             .setPositiveButton("Open download") { _,_ ->
                 try { host.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(offer.pointer.apkUrl))) }
                 catch (_: Exception) { Toast.makeText(host,"No browser is available to open the download.",Toast.LENGTH_LONG).show() }

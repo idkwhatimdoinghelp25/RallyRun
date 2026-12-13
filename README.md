@@ -1,5 +1,27 @@
 # RallyRun — Android prototype
 
+## Version 0.20 debug — refresh before offering an update
+
+- Both the map update banner and **Settings → Check for updates now** perform a
+  fresh, cache-bypassed release check before opening an offer. Previously the
+  banner could reopen its saved offer without discovering a newer release.
+- Compare all complete debug releases in the newest 40 GitHub feed entries by
+  their verified compatible `version_code`, not just the first four manifests
+  or GitHub's ordering. A compatible old install can skip intermediate versions.
+  Startup checks remain throttled for 15 minutes; a manual check ignores that.
+- Failed checks do not open a previously cached download or record a successful
+  check. Incomplete/draft/stable releases remain ineligible. Android still asks
+  before installation; package/signer/minimum-Android checks remain mandatory.
+- No SQL or authentication/email-setting changes. A genuine shared signup/email
+  counter is **not implemented**: Supabase's public Auth API does not supply
+  remaining-email allowance/reset statistics. Never substitute a per-phone
+  guess. See `supabase/README.md` for the sender/counter prerequisites.
+- The former 16 → 17 → 18 sequence cannot be retrospectively attributed to one
+  cause without phone check times. Releases were published separately and the
+  old banner could retain an earlier offer; no sequential-upgrade requirement
+  exists in the update policy. Use this debug APK directly if an older updater
+  still presents a stale download. Keep the app installed and its storage intact.
+
 ## Version 0.19 debug — full shared cards, Trips and Garage collections
 
 - **Friends → friend → Trips / Garage / Profile** is a collection menu, not a

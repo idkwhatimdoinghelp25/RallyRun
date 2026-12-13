@@ -85,6 +85,18 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Updater: map update banner and Settings checks now refresh published metadata
+before offering a download, bypass HTTP caches, and compare every complete debug
+release in the newest 40 feed entries rather than only four manifests. Compatible
+older Next installs can update directly to this version; no intermediate APKs
+are required. Failed checks never substitute a cached older download. Startup
+checks remain throttled for 15 minutes; manual checks bypass that throttle.
+Use this APK directly if an old updater still shows an older download.
+No new SQL is required. No live Auth/SMTP settings are changed. The requested
+shared signup quota/countdown is NOT yet implemented: it needs a chosen email
+sender and server-authoritative tracking, not per-phone guesses. Supabase's
+built-in sender remains limited to two Auth emails/hour project-wide.
+
 Full shared cards: Friends → a friend → Trips / Garage / Profile. No mixed feed
 of item bodies on the friend's landing page. Trips show cover, date, car,
 hh:mm:ss duration, distance and local-model AVG/PEAK speeds; Garage shows cover
