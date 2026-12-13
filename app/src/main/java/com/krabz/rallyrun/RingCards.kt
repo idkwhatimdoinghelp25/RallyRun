@@ -38,6 +38,7 @@ object RingCards {
                     .put("peak_mps",t.peakMps ?: JSONObject.NULL).put("fixes",t.fixes).put("rejected",t.rejected)
                     .put("gaps",t.gaps).put("pauses",t.pauses).put("car",t.car).put("notes",t.notes)
                     .put("memory_count",t.memories.size)
+                    .put("activity",t.activity).put("steps",t.steps ?: JSONObject.NULL)
             }
             "car" -> {
                 val c=s.cars.firstOrNull { it.id==p.sourceId } ?: error("This car is not on this phone. Its existing shared copy was kept.")
@@ -77,7 +78,9 @@ object RingCards {
         val d=card.getJSONObject("details")
         return TripSummary(source,card.getString("title"),d.getLong("started_at"),d.getDouble("metres"),d.getLong("duration_ms"),
             if(d.isNull("peak_mps")) null else d.getDouble("peak_mps"),d.getInt("fixes"),d.getInt("rejected"),d.getInt("gaps"),d.getInt("pauses"),
-            car=d.optString("car"),notes=d.optString("notes"))
+            car=d.optString("car"),notes=d.optString("notes"),
+            activity=d.optString("activity","drive").also { require(it in listOf("drive","walk")) },
+            steps=if(!d.has("steps") || d.isNull("steps")) null else d.getInt("steps").also { require(it>=0) })
     }
     fun car(card: JSONObject,source: String): GarageCar {
         val f=card.getJSONObject("details").getJSONObject("fields")
@@ -89,7 +92,7 @@ object RingCards {
         val card=decode(p.body,p.kind) ?: return p.body
         return when(p.kind) {
             "trip" -> trip(card,p.sourceId).let { t ->
-                "${StatsText.date(t)}\nCar: ${t.car.ifBlank { "Not specified" }}\nDuration: ${StatsText.duration(t.durationMs)} · ${StatsText.distance(t.metres,false)}\nAVG ${StatsText.speed(t.averageMps,false)} · PEAK ${StatsText.speed(t.peakMps,false)}\n\n${t.notes}"
+                "${StatsText.date(t)}\n${if(t.activity=="walk") "Walk · ${t.steps?.let { "$it steps" } ?: "Steps unavailable"}" else "Car: ${t.car.ifBlank { "Not specified" }}"}\nDuration: ${StatsText.duration(t.durationMs)} · ${StatsText.distance(t.metres,false)}\nAVG ${StatsText.speed(t.averageMps,false)} · PEAK ${StatsText.speed(t.peakMps,false)}\n\n${t.notes}"
             }
             "car" -> car(card,p.sourceId).fields.entries.joinToString("\n\n") { "${GarageFields.labels[it.key]}: ${it.value}" }
             else -> card.getJSONObject("details").let { listOf(it.optString("name"),it.optString("tagline"),it.optString("location"),it.optString("bio")).filter { v -> v.isNotBlank() }.joinToString("\n\n") }

@@ -11,7 +11,8 @@ object RingPublications {
         carFields.mapNotNull { key -> c.fields[key]?.takeIf { it.isNotBlank() }?.let { "${GarageFields.labels[key]}: $it" } }.joinToString("\n\n").take(20000))
     // No exact date, speed, coordinates, media URIs or diagnostic samples.
     fun trip(t: TripSummary) = RingPublication("trip",t.id,t.title.take(120),
-        listOf(t.car.takeIf { it.isNotBlank() }?.let { "Car: $it" },
+        listOf(if(t.activity=="walk") "Activity: Walk" else t.car.takeIf { it.isNotBlank() }?.let { "Car: $it" },
+            if(t.activity=="walk") t.steps?.let { "Steps: $it" } else null,
             "Distance: ${java.lang.String.format(java.util.Locale.ROOT,"%.1f",t.metres/1000)} km",
             "Duration: ${t.durationMs/60000} minutes",t.notes.takeIf { it.isNotBlank() }).filterNotNull().joinToString("\n\n").take(20000))
 }

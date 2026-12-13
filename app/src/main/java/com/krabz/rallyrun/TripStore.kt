@@ -23,6 +23,7 @@ class TripStore(context: Context) {
         val (active,pending)=runtime()
         return TripState(active,pending,TripCodec.decodeList(root.optJSONArray("saved")?.toString() ?: "[]"))
     }
+    fun pendingSummary(): TripSummary?=runtime().second
     private fun write(active: TripSummary?, pending: TripSummary?, saved: List<TripSummary>? = null) {
         val root = JSONObject().put("active",active?.let { TripCodec.encode(it) } ?: JSONObject.NULL)
             .put("pending",pending?.let { TripCodec.encode(it) } ?: JSONObject.NULL)
@@ -47,6 +48,15 @@ class TripStore(context: Context) {
     }
     fun checkpoint(trip: TripSummary) { val (_,pending)=runtime();require(pending == null);write(trip,null) }
     fun finish(trip: TripSummary) { val (_,pending)=runtime();require(pending == null || pending.id==trip.id);write(null,trip) }
+    /** Two-phase walk handoff: never replace a drive or an unrelated pending summary. */
+    fun finishWalk(trip: TripSummary) {
+        require(trip.activity=="walk")
+        val state=read()
+        val changed=WalkingHandoff.finish(state,trip)
+        if(changed!=state) write(changed.active,changed.pending)
+        val confirmed=read()
+        check(confirmed.pending?.id==trip.id || confirmed.saved.any { it.id==trip.id }) { "Could not verify walk handoff; walking checkpoint kept." }
+    }
     fun pendingCar(id: String, car: String): TripSummary {
         val (active,pending)=runtime();val trip=pending ?: error("No pending trip.")
         require(trip.id == id)

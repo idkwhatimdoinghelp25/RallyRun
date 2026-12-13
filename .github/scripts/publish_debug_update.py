@@ -85,6 +85,28 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Get steppin’: a separate walking mode beside Just drive. Start after confirming
+and granting precise location. A location foreground service, ongoing notification
+and partial wake lock record GPS distance, elapsed time, average/peak speed and
+supported hardware steps with the screen off or another app open. Physical
+activity permission and a step-counter sensor are optional; missing steps show
+unavailable, not a GPS-derived guess. Grant notification permission for drawer
+controls; otherwise end from the app. Background recording uses extra battery.
+
+End & keep summary from the notification, or Walk → End & review in the app.
+Review and Save to Trips / Don't save use the existing flow. Walks have their
+own label, no car prompt, optional existing sharing and confirmed deletion.
+Old trips remain drives. Walking runtime is separate; verified/idempotent ending
+cannot overwrite an active drive or unrelated pending summary. GPS/step baselines
+reset after service interruption without inventing missing time/distance/steps.
+Force-stop, reboot, permission revocation and OS/OEM battery policy can still
+interrupt recording. Reopen Recover walk to resume or end the saved portion.
+Checkpoints are normally about 10 seconds apart; hard kills can lose that latest
+portion. No boot auto-start, full GPS track or automatic upload. Car routing is
+unchanged. Screen-off/app-switch continuity, notification stopping, permission
+denial, recovery and step accuracy MUST still be tested on the actual handset.
+Automated unit/static checks are not a real-device background recording guarantee.
+
 Destination keyboard fix: the bottom action card now hides while the keyboard
 is visible instead of rising over the destination field. It returns when the
 keyboard closes, including Back-to-dismiss. Search text is preserved. Android
@@ -93,12 +115,9 @@ System-bar padding remains separate on modern Android; map overlay padding
 updates when the panel hides/returns. Replay panel visibility is respected.
 Typing/closing/submitting, large fonts and landscape still need device checks.
 
-Walking works as foreground GPS stats through Just drive, with no minimum
-driving speed. It is NOT a screen-off/pocket fitness tracker: locking the phone
-or switching apps pauses recording and excludes that time/distance. Foreground
-stops count toward elapsed time. Drift filtering/poor GPS/short turns can
-undercount distance. Route planning remains car-only. Recording logic unchanged;
-idealized walking regression tests are not real-device accuracy certification.
+Just drive remains foreground-only and pauses on lock/app switching. For a
+screen-off walk use Get steppin’, not Just drive. Drift filtering, poor GPS and
+short turns can undercount distance in either mode; routing remains car-only.
 
 Trips AND Garage now have confirmed deletion: open a saved trip/car, scroll to
 Delete trip / Delete car. Cancel keeps everything; Delete from phone removes

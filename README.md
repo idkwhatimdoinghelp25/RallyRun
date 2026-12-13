@@ -1,5 +1,40 @@
 # RallyRun — Android prototype
 
+## Version 0.24 debug — Get steppin’: background walks and hardware steps
+
+- **Get steppin’** beside Just drive starts a separate walking recorder after
+  confirmation and Android permissions. A location foreground service, ongoing
+  notification and partial wake lock keep a walk recording when the screen is
+  off or another app is open. Driving retains its foreground-only behavior.
+- Walks record GPS distance, elapsed time (including stops), average/peak GPS
+  speed and session step-counter deltas when the phone supports that sensor.
+  Precise location is required; physical activity and notification permissions
+  are requested where applicable. Without the step sensor/permission, GPS stats
+  still work and steps are unavailable, not fabricated from distance. Denied
+  notifications can hide the normal drawer controls; end from the app instead.
+- End using **End & keep summary** in the notification, or **Walk → End &
+  review** in the app. Review, Save to Trips / Don't save, editing, opt-in
+  sharing and confirmed deletion use existing flows. Walks are labelled and
+  do not ask for a car. Existing trips decode as drives; no history is reset.
+- Active walking checkpoints live separately from drive runtime. Ending walks
+  uses a verified, idempotent handoff into pending review; a drive or unrelated
+  pending summary cannot be overwritten. Only one recording may start at once.
+- A restarted service resumes saved totals with a new GPS/step baseline. Missing
+  interruption time, distance and steps are not invented. Force-stop, reboot,
+  permission revocation, battery restrictions and OS/OEM policy can interrupt
+  any recorder. Reopen and use Recover walk to resume or end the saved portion.
+  Checkpoints are normally about 10 seconds apart; the latest unsaved portion
+  can be lost after a hard kill. No boot auto-start, GPS track or automatic upload.
+- Background recording uses more battery. GPS drift filtering/short turns can
+  undercount walking distance; step counters are estimates and may be partial
+  after interruptions. Routing remains car-only, not hiking navigation.
+- Device acceptance required: start with allowed/denied optional permissions,
+  walk at least 10 minutes with screen locked and another app open, check time,
+  GPS distance and steps, end from notification, reopen/save, restart/recovery,
+  denied precise permission, GPS off and a phone with no step-counter sensor.
+  Unit/static checks do not certify real-device background continuity.
+- No SQL, uninstall, main branch or Auth/email changes.
+
 ## Version 0.23 debug — destination typing stays visible
 
 - The map's bottom action card is removed from layout while the keyboard is

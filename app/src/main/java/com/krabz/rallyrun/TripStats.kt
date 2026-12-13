@@ -9,7 +9,8 @@ data class TripSummary(val id: String, val title: String, val startedAt: Long,
     val metres: Double = 0.0, val durationMs: Long = 0, val peakMps: Double? = null,
     val fixes: Int = 0, val rejected: Int = 0, val gaps: Int = 0, val pauses: Int = 0,
     val car: String = "", val carAsked: Boolean = false, val coverUri: String = "",
-    val notes: String = "", val memories: List<TripMemory> = emptyList()) {
+    val notes: String = "", val memories: List<TripMemory> = emptyList(),
+    val activity: String = "drive", val steps: Int? = null) {
     val averageMps: Double? get() = if (fixes >= 2 && durationMs > 0) metres/(durationMs/1000.0) else null
 }
 data class TripMemory(val uri: String, val mime: String, val name: String)
@@ -95,6 +96,7 @@ object TripCodec {
         .put("peak",t.peakMps ?: JSONObject.NULL).put("fixes",t.fixes).put("rejected",t.rejected)
         .put("gaps",t.gaps).put("pauses",t.pauses)
         .put("car",t.car).put("car_asked",t.carAsked).put("cover",t.coverUri).put("notes",t.notes)
+        .put("activity",t.activity).put("steps",t.steps ?: JSONObject.NULL)
         .put("memories",JSONArray().apply { t.memories.forEach { put(JSONObject().put("uri",it.uri).put("mime",it.mime).put("name",it.name)) } })
     fun decode(o: JSONObject): TripSummary {
         val metres = o.getDouble("metres"); val duration = o.getLong("duration")
@@ -104,9 +106,11 @@ object TripCodec {
         val items = o.optJSONArray("memories") ?: JSONArray()
         require(items.length() <= TripEdits.MAX_MEMORIES)
         val memories = (0 until items.length()).map { i -> items.getJSONObject(i).let { TripMemory(it.getString("uri"),it.getString("mime"),it.optString("name").take(160)) } }
+        val activity=o.optString("activity","drive");require(activity in listOf("drive","walk"))
+        val steps=if(!o.has("steps") || o.isNull("steps")) null else o.getInt("steps").also { require(it>=0) }
         val trip = TripSummary(o.getString("id"),o.optString("title","Trip").take(120),o.getLong("started"),
             metres,duration,peak,o.optInt("fixes").coerceAtLeast(0),o.optInt("rejected").coerceAtLeast(0),
-            o.optInt("gaps").coerceAtLeast(0),o.optInt("pauses").coerceAtLeast(0))
+            o.optInt("gaps").coerceAtLeast(0),o.optInt("pauses").coerceAtLeast(0),activity=activity,steps=steps)
         return TripEdits.apply(trip,car=o.optString("car"),cover=o.optString("cover"),notes=o.optString("notes"),
             memories=memories,carAsked=o.optBoolean("car_asked",false))
     }

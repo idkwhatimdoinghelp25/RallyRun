@@ -64,7 +64,7 @@ class RingCardViews(private val host: Activity,private val images: RingImages) {
                         "trip" -> {
                             val t=RingCards.trip(document,post.getString("source_id"))
                             addView(text(StatsText.date(t),12f,true))
-                            addView(text("CAR  ·  ${t.car.ifBlank { "Not specified" }}",13f,true))
+                            addView(text(if(t.activity=="walk") "WALK  ·  ${t.steps?.let { "$it steps" } ?: "Steps unavailable"}" else "CAR  ·  ${t.car.ifBlank { "Not specified" }}",13f,true))
                             addView(text("DURATION  ${StatsText.duration(t.durationMs)}     •     ${StatsText.distance(t.metres,imperial)}",14f))
                             addView(text("AVG  ${StatsText.speed(t.averageMps,imperial)}\nPEAK  ${StatsText.speed(t.peakMps,imperial)}",14f).apply { setTextColor(look.accentInk) })
                             addView(text("${document.getJSONObject("details").optInt("memory_count")} memories · ${if(t.notes.isBlank()) "No story yet" else "Notes saved"}${if(detail) "" else " · Tap to open"}",12f,true))

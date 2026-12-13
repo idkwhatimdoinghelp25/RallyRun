@@ -21,11 +21,12 @@ object StatsText {
         return String.format(Locale.ROOT,"%02d:%02d:%02d",seconds/3600,(seconds/60)%60,seconds%60)
     }
     fun date(t: TripSummary) = java.text.SimpleDateFormat("d MMM yyyy · HH:mm",Locale.getDefault()).format(java.util.Date(t.startedAt))
-    fun detail(t: TripSummary, imperial: Boolean) = "${t.title}\n${date(t)}\nCar · ${t.car.ifBlank { "Not specified" }}\n\n"+
+    fun detail(t: TripSummary, imperial: Boolean) = "${t.title}\n${date(t)}\n${if(t.activity=="walk") "Activity · Walk\nSteps · ${t.steps?.toString() ?: "Unavailable / waiting for sensor"}" else "Car · ${t.car.ifBlank { "Not specified" }}"}\n\n"+
         "Trip distance · ${distance(t.metres,imperial)}\nTrip duration · ${duration(t.durationMs)}\n"+
         "Average speed · ${speed(t.averageMps,imperial)}\nHighest recorded speed · ${speed(t.peakMps,imperial)}\n\n"+
         "Overall safety score · Not rated\nGPS alone cannot establish safe driving, road conditions or compliance with speed limits.\n\n"+
-        "GPS estimates, not route-preview distance. Duration is foreground recording time, including stops; background time is paused. Average uses that duration. Missing GPS can undercount distance and average speed. Highest speed is a conservative two-fix filtered peak, not a certified measurement.\n\n"+
+        (if(t.activity=="walk") "GPS estimates, not a walking route. Duration includes stops and screen-off/background recording while the walking service runs. Interrupted intervals are excluded, not guessed. Hardware steps count only during the recording session; sensor/permission interruptions may leave a partial count. Missing GPS, short turns and drift filtering can undercount distance. Average uses total recorded time, including stops. Highest speed is a filtered GPS estimate.\n\n"
+        else "GPS estimates, not route-preview distance. Duration is foreground recording time, including stops; background time is paused. Average uses that duration. Missing GPS can undercount distance and average speed. Highest speed is a conservative two-fix filtered peak, not a certified measurement.\n\n")+
         "${t.fixes} accepted GPS fixes · ${t.rejected} rejected · ${t.gaps} GPS gaps · ${t.pauses} recording interruptions\n"+
         "${if (t.fixes < 2) "Insufficient GPS: distance is not a reliable trip measurement.\n" else ""}"+
         "Summary only: no full GPS track, audio or video recording. Private on this device; no online post."
@@ -88,10 +89,10 @@ class StatsScreen(private val host: Activity, private val routeNotes: () -> Unit
         val list=ListView(host).apply { divider=null;dividerHeight=dp(12);setPadding(0,0,0,dp(20));clipToPadding=false }
         val heading=column().apply {
             addView(text("RALLYRUN  /  PRIVATE ROADBOOK",11f,true).apply { letterSpacing=.12f })
-            addView(text("Every drive has a story.",28f))
+            addView(text("Every outing has a story.",28f))
             addView(text("Your local summary cards, not full-trip recordings. Only cards you choose and confirm in Friends are uploaded for your Ring.",13f,true))
             addView(LinearLayout(host).apply {
-                for ((label,value) in listOf("DRIVES" to "${trips.size}","DISTANCE" to StatsText.distance(trips.sumOf { it.metres },imperial),"SEAT TIME" to StatsText.duration(trips.sumOf { it.durationMs }))) {
+                for ((label,value) in listOf("OUTINGS" to "${trips.size}","DISTANCE" to StatsText.distance(trips.sumOf { it.metres },imperial),"RECORDED TIME" to StatsText.duration(trips.sumOf { it.durationMs }))) {
                     addView(column().apply {
                         background=shape(look.surface,12);setPadding(dp(10),dp(12),dp(8),dp(12))
                         addView(text(label,10f,true));addView(text(value,16f))
@@ -131,7 +132,7 @@ class StatsScreen(private val host: Activity, private val routeNotes: () -> Unit
                         setPadding(dp(16),dp(12),dp(16),dp(14))
                         addView(text(trip.title,23f).apply { maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END })
                         addView(text(StatsText.date(trip),12f,true))
-                        addView(text("CAR  ·  ${trip.car.ifBlank { "Not specified" }}",13f,true))
+                        addView(text(if(trip.activity=="walk") "WALK  ·  ${trip.steps?.let { "$it steps" } ?: "Steps unavailable"}" else "CAR  ·  ${trip.car.ifBlank { "Not specified" }}",13f,true))
                         addView(text("DURATION  ${StatsText.duration(trip.durationMs)}     •     ${StatsText.distance(trip.metres,imperial)}",14f))
                         addView(text("AVG  ${StatsText.speed(trip.averageMps,imperial)}\nPEAK  ${StatsText.speed(trip.peakMps,imperial)}",14f).apply { setTextColor(look.accentInk) })
                         addView(text("${trip.memories.size} memories  ·  ${if (trip.notes.isBlank()) "Add your story" else "Notes saved"}  ·  Tap to open",12f,true))
@@ -149,10 +150,10 @@ class StatsScreen(private val host: Activity, private val routeNotes: () -> Unit
         val trip=try { TripStore(host).read().saved.firstOrNull { it.id==id } } catch (_: Exception) { null } ?: return
         detail?.dismiss()
         val dialog=Dialog(host,android.R.style.Theme_Material_NoActionBar);detail=dialog
-        val root=page("Drive details") { dialog.dismiss() }
+        val root=page(if(trip.activity=="walk") "Walk details" else "Drive details") { dialog.dismiss() }
         val body=column().apply {
             addView(cover(trip.coverUri,210));addView(text(trip.title,27f));addView(text(StatsText.date(trip),13f,true))
-            addView(text("${trip.car.ifBlank { "Car not specified" }}  ·  ${StatsText.duration(trip.durationMs)}",17f))
+            addView(text("${if(trip.activity=="walk") "Walk · ${trip.steps?.let { "$it steps" } ?: "Steps unavailable"}" else trip.car.ifBlank { "Car not specified" }}  ·  ${StatsText.duration(trip.durationMs)}",17f))
             addView(button("Edit name, car, cover & memories") { editTrip(trip) })
             addView(text("Your story",21f));addView(text(trip.notes.ifBlank { "Add a note about this drive." },16f,trip.notes.isBlank()))
             addView(text("Photos & videos",21f))

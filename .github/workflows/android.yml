@@ -35,6 +35,8 @@ jobs:
           echo "RALLYRUN_KEYSTORE=$RUNNER_TEMP/rallyrun-signing/debug.keystore" >> "$GITHUB_ENV"
       - name: Build and run unit tests
         run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --console=plain
+      - name: Check walking service contracts
+        run: python3 .github/scripts/check_walking.py
       - name: Verify test results and APK signature
         run: |
           python3 - <<'PY'

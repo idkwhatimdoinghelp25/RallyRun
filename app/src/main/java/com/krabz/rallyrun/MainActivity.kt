@@ -90,6 +90,8 @@ class MainActivity : Activity(), LocationListener {
     }
     private var activeTrip: TripRecorder? = null
     private var pendingTrip: TripSummary? = null
+    private var walkingSummary: TripSummary? = null
+    private lateinit var walkingButton: Button
     private var statsError = false
     private var summaryDialog: AlertDialog? = null
     private var statsScreen: StatsScreen? = null
@@ -100,13 +102,13 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var updateBanner: TextView
     private var updateOffer: UpdateOffer? = null
     private val appUpdates by lazy { AppUpdates(this, {
-        foreground && activeTrip==null && pendingTrip==null && !isDestroyed && !isFinishing &&
+        foreground && activeTrip==null && pendingTrip==null && walkingSummary==null && !WalkingService.running && !isDestroyed && !isFinishing &&
             profileScreen?.isShowing!=true && settingsScreen?.isShowing!=true && replay?.isShowing!=true
     }) { offer ->
         updateOffer=offer
         if (::updateBanner.isInitialized) {
             updateBanner.text=offer?.let { "Update ${it.pointer.version} available · tap while parked" } ?: ""
-            updateBanner.visibility=if (offer!=null && activeTrip==null && pendingTrip==null) View.VISIBLE else View.GONE
+            updateBanner.visibility=if (offer!=null && activeTrip==null && pendingTrip==null && walkingSummary==null) View.VISIBLE else View.GONE
         }
     } }
     private var personalPickerKind = 0
@@ -261,6 +263,7 @@ class MainActivity : Activity(), LocationListener {
         try {
             val state = TripStore(this).read()
             activeTrip = state.active?.let { TripRecorder(it) }; pendingTrip = state.pending
+            walkingSummary=WalkingService.latest ?: WalkingStore(this).read()
             plannedTrip=activeTrip!=null && preferences.getBoolean("trip_planned",false)
         } catch (_: Exception) {
             statsError = true
@@ -443,6 +446,8 @@ class MainActivity : Activity(), LocationListener {
         drivingActions.addView(recordTripButton,LinearLayout.LayoutParams(0,dp(48),1f).apply { rightMargin=dp(4) })
         justDriveButton=button("Just drive") { tripAction(false) }.apply { contentDescription="Just drive. Record GPS stats without a destination or route callouts." }
         drivingActions.addView(justDriveButton,LinearLayout.LayoutParams(0,dp(48),1f))
+        walkingButton=button("Get steppin’") { walkingAction() }.apply { contentDescription="Get steppin’. Start or manage a background walking recording." }
+        drivingActions.addView(walkingButton,LinearLayout.LayoutParams(0,dp(48),1f).apply { leftMargin=dp(4) })
         bottom.addView(drivingActions,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(8) })
         val controls = LinearLayout(this)
         fun addControl(view: View, last: Boolean = false) {
@@ -1125,6 +1130,11 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if(requestCode==41) {
+            if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED) launchWalk()
+            else Toast.makeText(this,"Walking wasn't started. Precise location is required; steps/notifications are optional.",Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode == 10 && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) locate()
         else status.text = "Location is off. You can enable it in Android settings or set a manual start in Settings."
     }
@@ -1157,6 +1167,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun startReplay() {
+        if(walkingSummary!=null || WalkingService.running) { Toast.makeText(this,"End the walk before starting a route simulation.",Toast.LENGTH_LONG).show();return }
         if (activeTrip != null) { Toast.makeText(this,"End the real trip before using replay. Simulations never count as driving stats.",Toast.LENGTH_LONG).show();return }
         if (routePoints.size < 2 || replay != null || busy) return
         hideKeyboard()
@@ -1211,7 +1222,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun refreshDrivingUi() {
-        if (::updateBanner.isInitialized) updateBanner.visibility=if (foreground && updateOffer!=null && activeTrip==null && pendingTrip==null) View.VISIBLE else View.GONE
+        if (::updateBanner.isInitialized) updateBanner.visibility=if (foreground && updateOffer!=null && activeTrip==null && pendingTrip==null && walkingSummary==null) View.VISIBLE else View.GONE
         if (!::speedBubble.isInitialized) return
         speedBubble.refresh(drivingFix,android.os.SystemClock.elapsedRealtime(),activeTrip!=null,foreground,replaying)
         if (::liveCueText.isInitialized) {
@@ -1220,8 +1231,67 @@ class MainActivity : Activity(), LocationListener {
         }
         if (!preferences.getBoolean("live_voice",true)) driveSpeech?.stop()
     }
+    private fun syncWalk() {
+        try {
+            var saved=WalkingService.latest ?: WalkingStore(this).read()
+            val pending=TripStore(this).pendingSummary()
+            if(!WalkingService.running && saved!=null && pending?.id==saved.id) {
+                // Complete an interrupted two-phase handoff before offering Save/Don't save.
+                WalkingStore(this).write(null);saved=null
+            }
+            walkingSummary=saved;pendingTrip=pending
+        } catch(_: Exception) { statsError=true }
+    }
+    private fun launchWalk() {
+        if(!foreground || isFinishing || isDestroyed) return
+        syncWalk()
+        if(statsError || activeTrip!=null || pendingTrip!=null || replaying || busy) {
+            Toast.makeText(this,"Finish/review the existing activity first. Existing data was kept.",Toast.LENGTH_LONG).show();return
+        }
+        try {
+            val intent=Intent(this,WalkingService::class.java).setAction(WalkingService.START)
+            if(android.os.Build.VERSION.SDK_INT>=26) startForegroundService(intent) else startService(intent)
+            main.postDelayed({ if(foreground && !isDestroyed) updateTripUi() },700)
+        } catch(e: Exception) { Toast.makeText(this,"Couldn't start walking: ${e.message}",Toast.LENGTH_LONG).show() }
+    }
+    private fun walkingAction() {
+        hideKeyboard();syncWalk()
+        if(statsError) { Toast.makeText(this,"Saved activity data needs recovery; existing entries were left untouched.",Toast.LENGTH_LONG).show();return }
+        if(pendingTrip!=null) { reviewTrip();return }
+        if(activeTrip!=null || replaying || busy) { Toast.makeText(this,"End the drive/replay or wait for planning first.",Toast.LENGTH_LONG).show();return }
+        val walk=WalkingService.latest ?: walkingSummary
+        if(walk!=null) {
+            val active=WalkingService.running
+            val builder=AlertDialog.Builder(this).setTitle(if(active) "Get steppin’ · recording" else "Recover saved walk")
+                .setMessage("${StatsText.detail(walk,preferences.getBoolean("imperial",false))}\n\n${if(active) WalkingService.message else "Recording was interrupted. Resume from the saved checkpoint, or end that saved portion. Unrecorded time/distance/steps are NOT guessed."}")
+                .setNegativeButton("Back",null).setPositiveButton("End & review") { _,_ ->
+                    try {
+                        if(active && WalkingService.running) startService(Intent(this,WalkingService::class.java).setAction(WalkingService.END))
+                        else { TripStore(this).finishWalk(walk);WalkingStore(this).write(null) }
+                        main.postDelayed({
+                            if(foreground && !isDestroyed) { updateTripUi();if(pendingTrip!=null && walkingSummary==null) reviewTrip() }
+                        },700)
+                    } catch(e: Exception) { Toast.makeText(this,e.message ?: "Walk kept; please retry.",Toast.LENGTH_LONG).show() }
+                }
+            if(!active) builder.setNeutralButton("Resume recording") { _,_ -> requestWalkPermissions() }
+            tripActionDialog=builder.show();return
+        }
+        tripActionDialog=AlertDialog.Builder(this).setTitle("Get steppin’?")
+            .setMessage("Record a walk's GPS distance, elapsed time, average/peak speed and hardware steps when available. No destination or car needed.\n\nAn ongoing notification and location foreground service keep it recording with the screen off or another app open. A partial wake lock uses extra battery. Tap End & keep summary in the notification, or return here to end/review. No GPS track is retained or uploaded.\n\nPrecise location is required. Physical activity permission and a step-counter sensor are optional; without them, steps show unavailable, not invented. Notification permission is recommended. Stops count in elapsed time. GPS can undercount; steps are sensor estimates.\n\nForce-stop, reboot, revoked permissions or manufacturer battery restrictions can interrupt recording. Saved checkpoints recover recorded portions, not missing intervals. Start only when ready.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Start walk") { _,_ -> requestWalkPermissions() }.show()
+    }
+    private fun requestWalkPermissions() {
+        val requested=mutableListOf<String>()
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED) {
+            requested+=Manifest.permission.ACCESS_FINE_LOCATION;requested+=Manifest.permission.ACCESS_COARSE_LOCATION
+        }
+        if(android.os.Build.VERSION.SDK_INT>=29 && checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION)!=PackageManager.PERMISSION_GRANTED) requested+=Manifest.permission.ACTIVITY_RECOGNITION
+        if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) requested+=Manifest.permission.POST_NOTIFICATIONS
+        if(requested.isEmpty()) launchWalk() else requestPermissions(requested.toTypedArray(),41)
+    }
     private fun updateTripUi() {
         if (!::recordTripButton.isInitialized) return
+        syncWalk()
         val trip = activeTrip?.summary(android.os.SystemClock.elapsedRealtime())
         recordTripButton.visibility = if (trip != null || pendingTrip != null || routeDistance != null) View.VISIBLE else View.GONE
         recordTripButton.text = when {
@@ -1229,7 +1299,12 @@ class MainActivity : Activity(), LocationListener {
             pendingTrip != null -> "Review finished trip"
             else -> "Start planned trip"
         }
-        if (::justDriveButton.isInitialized) justDriveButton.visibility=if (trip==null && pendingTrip==null) View.VISIBLE else View.GONE
+        if (::justDriveButton.isInitialized) justDriveButton.visibility=if (trip==null && pendingTrip==null && walkingSummary==null) View.VISIBLE else View.GONE
+        if(::walkingButton.isInitialized) {
+            walkingButton.visibility=if(trip==null && pendingTrip==null) View.VISIBLE else View.GONE
+            walkingButton.text=walkingSummary?.let { "${if(WalkingService.running) "Walk" else "Recover walk"} · ${distanceLabel(it.metres)}" } ?: "Get steppin’"
+        }
+        if(walkingSummary!=null) recordTripButton.visibility=View.GONE
         replayButton.isEnabled = activeTrip == null
         refreshDrivingUi()
     }
@@ -1241,6 +1316,7 @@ class MainActivity : Activity(), LocationListener {
         lastTripCheckpoint = now
     }
     private fun tripAction(planned: Boolean=true) {
+        if(walkingSummary!=null || WalkingService.running) { Toast.makeText(this,"End and save the walk before starting a drive.",Toast.LENGTH_LONG).show();return }
         if (pendingTrip != null) { reviewTrip();return }
         if (activeTrip != null) {
             tripActionDialog = AlertDialog.Builder(this).setTitle("End trip?")
@@ -1294,7 +1370,7 @@ class MainActivity : Activity(), LocationListener {
         if (summaryDialog?.isShowing == true) return
         val trip = pendingTrip ?: return
         if (!trip.carAsked) { askTripCar(trip);return }
-        val dialog = AlertDialog.Builder(this).setTitle("Trip complete")
+        val dialog = AlertDialog.Builder(this).setTitle(if(trip.activity=="walk") "Walk complete" else "Trip complete")
             .setView(StatsText.content(this,StatsText.detail(trip,preferences.getBoolean("imperial",false))))
             .setMessage("Save this summary to Profile → Trips? It isn't an online post.")
             .setCancelable(false).setPositiveButton("Save to Trips",null).setNegativeButton("Don't save",null).create()
@@ -1518,6 +1594,7 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onStart() {
         super.onStart(); foreground = true; mapView.onStart()
+        syncWalk();updateTripUi()
         liveResumeAt=android.os.SystemClock.elapsedRealtime()
         activeTrip?.resume(liveResumeAt)
         if (activeTrip != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1525,7 +1602,7 @@ class MainActivity : Activity(), LocationListener {
         main.post(roadTick)
         main.post(driveTick)
         if (activeTrip!=null && plannedTrip && driveSpeech==null) driveSpeech=DriveSpeech(this)
-        if (pendingTrip != null) main.post { if (!isDestroyed && foreground) reviewTrip() }
+        if (pendingTrip != null && walkingSummary==null) main.post { if (!isDestroyed && foreground) reviewTrip() }
     }
     override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance();appUpdates.startup() }
     override fun onPause() { mapView.onPause(); super.onPause() }
