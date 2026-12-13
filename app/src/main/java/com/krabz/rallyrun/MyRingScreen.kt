@@ -53,7 +53,16 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
             addView(text(title),LinearLayout.LayoutParams(0,-2,1f));addView(button("Close") { dismiss() })
         })
         root.addView(text("RallyRun Next · v${host.packageManager.getPackageInfo(host.packageName,0).versionName}",true))
-        status=text("",true);root.addView(status)
+        status=text("",true).apply {
+            visibility=android.view.View.GONE
+            addTextChangedListener(object: android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?,start: Int,count: Int,after: Int) {}
+                override fun onTextChanged(s: CharSequence?,start: Int,before: Int,count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    visibility=if(s.isNullOrEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+                }
+            })
+        };root.addView(status)
         body=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL }
         root.addView(ScrollView(host).apply { addView(body) },LinearLayout.LayoutParams(-1,0,1f))
         setContentView(root);window?.setLayout(-1,-1);root.requestApplyInsets()
@@ -219,7 +228,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         body.addView(text("Tap an accepted friend to see only what they've shared. Requests alone grant no access.",true))
         body.addView(button("Refresh") { reload() })
         body.addView(button("Invite a friend…") { invite(s) })
-        body.addView(button("My shared collection · publish / manage") { openCollection(s.me,s) })
+        body.addView(button("My shared collection · publish / manage") { openCollection(s.me) })
         if(s.accounts.length()==0) body.addView(text("First open Profile → Ring setup, sign in and save your nickname.",true))
         if(!s.mediaReady) body.addView(text("Database upgrade required: run the COMPLETE Friends/media migration in Supabase first, THEN assign founder code 1. The short assignment query does not install the upgrade. Existing text sharing still works.",true))
         val names=items(s.profiles).associate { it.getString("user_id") to it.getString("display_name") }
@@ -230,7 +239,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
             val id=c.getString("id");val incoming=c.getString("recipient")==s.me
             val other=c.getString(if (incoming) "requester" else "recipient");val state=c.getString("status")
             val label=names[other] ?: "Friend ${other.take(8)}"
-            if(state=="accepted") body.addView(button("$label  →  Profile / Trips / Garage") { openCollection(other,s) })
+            if(state=="accepted") body.addView(button(label) { openCollection(other) })
             else body.addView(text("$label · ${if(state=="pending") if(incoming) "incoming request" else "request sent" else state}"))
             fun respond(action: String)=work("Updating connection…",{
                 client.rpc("ring_respond",JSONObject().put("connection_id",id).put("action",action))
@@ -249,34 +258,46 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         }
         if (s.connections.length()>200) body.addView(text("Showing up to 200 connections; pagination is not in this preview.",true))
     }
-    private fun openCollection(owner: String,s: Snapshot) {
-        selectedOwner=owner;selectedCategory=null;selectedPost=null;collectionPage=0;show(s)
+    private fun openCollection(owner: String) {
+        selectedOwner=owner;selectedCategory=null;selectedPost=null;collectionPage=0;pauseMedia();reload()
     }
     private fun shared(s: Snapshot) {
         val owner=selectedOwner ?: return
         val own=owner==s.me
         val accepted=own || items(s.connections).any { it.getString("status")=="accepted" && setOf(it.getString("requester"),it.getString("recipient"))==setOf(s.me,owner) }
-        val name=if(own) "My shared collection" else items(s.profiles).firstOrNull { it.getString("user_id")==owner }?.getString("display_name") ?: "Friend"
+        val nickname=items(s.profiles).firstOrNull { it.getString("user_id")==owner }?.getString("display_name").orEmpty()
+        val name=if(own) "My shared collection" else nickname.ifBlank { "Friend" }
         page(selectedCategory?.let { "$name · ${RingCards.category(it)}" } ?: name)
         body.addView(button(if(selectedPost!=null) "← ${RingCards.category(selectedCategory.orEmpty())}" else if(selectedCategory!=null) "← $name" else "← Friends") {
             pauseMedia()
             when { selectedPost!=null -> selectedPost=null;selectedCategory!=null -> { selectedCategory=null;collectionPage=0 };else -> selectedOwner=null }
             show(s)
         })
-        body.addView(button("Refresh sharing access") { pauseMedia();reload() })
         if(!accepted) { body.addView(text("This friendship is no longer active. Nothing is available to open."));return }
-        val posts=items(s.posts).filter { it.getString("owner_id")==owner }
+        val posts=items(s.posts).filter { it.getString("owner_id")==owner && (own || it.getBoolean("is_shared")) }
         if(selectedCategory==null) {
-            body.addView(text(if(own) "Choose what to share, or open a collection to manage its cards. All accepted friends see shared items; nothing auto-syncs." else "Choose a collection. Only items this friend has shared are available.",true))
-            for(kind in listOf("trip","car","profile")) body.addView(button("${RingCards.category(kind)}  →  ${posts.count { it.getString("kind")==kind }} ${if(own) "items" else "shared"}") {
-                selectedCategory=kind;selectedPost=null;collectionPage=0;show(s)
+            val profile=RingProfilePage.header(owner,own,nickname,posts,items(s.media))
+            body.addView(RingCardViews(host,covers).profileHeader(profile) { openSharedMedia(it) })
+            val collections=LinearLayout(host).apply { orientation=LinearLayout.HORIZONTAL }
+            for(kind in RingProfilePage.collections) collections.addView(button("${RingCards.category(kind)}\n${posts.count { it.getString("kind")==kind }} ${if(own) "items" else "shared"}") {
+                selectedCategory=kind;selectedPost=null;collectionPage=0;pauseMedia();reload()
+            },LinearLayout.LayoutParams(0,dp(72),1f).apply {
+                if(kind=="car") marginEnd=dp(6) else marginStart=dp(6)
             })
+            body.addView(collections)
             if(own) {
-                body.addView(button("Share a profile / car / trip…") { choosePublication() })
+                body.addView(text("This is the profile your friends open by tapping your name. Only explicitly shared details and pictures appear; local changes need Update.",true))
+                val profilePost=RingProfilePage.post(owner,true,posts)
+                if(profilePost==null) body.addView(button("Share my profile with friends…") { choosePublication("profile") })
+                else ownerCardControls(profilePost,s)
                 body.addView(button("Update shared cards from this phone…") { updateSharedCards(posts.filter { it.getBoolean("is_shared") }) })
+            } else if(profile.postId==null) {
+                body.addView(text("This friend hasn’t shared their profile pictures or bio yet. Their shared Garage and Trips are still available.",true))
             }
+            body.addView(button("Refresh profile & sharing") { pauseMedia();reload() })
             return
         }
+        body.addView(button("Refresh sharing access") { pauseMedia();reload() })
         val matching=posts.filter { it.getString("kind")==selectedCategory }
         if(selectedPost!=null) {
             val chosen=matching.firstOrNull { it.getString("id")==selectedPost }
@@ -311,10 +332,10 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         }
     }
     private fun ownerCardControls(p: JSONObject,s: Snapshot) {
-        if(s.mediaReady) body.addView(button("${if(p.getBoolean("is_shared")) "Update" else "Share"} full card from this phone…") {
+        if(s.mediaReady) body.addView(button("${if(p.getBoolean("is_shared")) "Update" else "Share"} ${if(p.getString("kind")=="profile") "my profile" else "full card"} from this phone…") {
             previewFullCard(RingPublication(p.getString("kind"),p.getString("source_id"),p.getString("title"),p.getString("body")))
         })
-        if(p.getBoolean("is_shared")) body.addView(button("Stop sharing this item…") {
+        if(p.getBoolean("is_shared")) body.addView(button("Stop sharing ${if(p.getString("kind")=="profile") "my profile" else "this item"}…") {
             confirm("Stop sharing?","Hides this item from friends. Local originals and private cloud files stay. Downloaded copies cannot be recalled.","Stop sharing") {
                 work("Stopping sharing…",{ client.hide(p.getString("id")) }) { pauseMedia();reload() }
             }
@@ -363,7 +384,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         }) { count ->
             selectedPost=null
             page("Shared cards updated")
-            body.addView(text("$count full cards updated, with verified covers/media and displayed details. Friends can open them in Trips, Garage or Profile."))
+            body.addView(text("$count full cards updated, with verified covers/media and displayed details. Friends tap your name for your profile, then open Garage or Trips."))
             body.addView(button("View my shared collection") { selectedCategory=null;reload() })
         }
     }
@@ -372,6 +393,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
             val local=PersonalStore(host).read();val trips=TripStore(host).read().saved
             val choices=(listOf(RingPublications.profile(local.profile))+local.cars.map { RingPublications.car(it) }+trips.map { RingPublications.trip(it) }).filter { kind==null || it.kind==kind }
             if(choices.isEmpty()) { status.text="There are no local items in this collection yet.";return }
+            if(kind=="profile") { previewFullCard(choices.first());return }
             prompt=AlertDialog.Builder(host).setTitle("Share the full displayed card")
                 .setItems(choices.map { "${it.kind}: ${it.title}" }.toTypedArray()) { _,which ->
                     previewFullCard(choices[which])

@@ -85,6 +85,17 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Profile-first friends: tap a friend's name to see their shared name, circular
+profile picture, banner and nonempty bio/info immediately, with Garage and Trips
+buttons beneath. No redundant Profile button or extra profile-card page. Missing
+shared pictures use placeholders rather than accessing private local data.
+If your profile has never been shared, use Friends → My shared collection →
+Share my profile with friends, review and confirm once. Already-shared profiles
+appear inline automatically; use Update my profile after local edits. No SQL.
+Only explicitly shared owner/post-matched JPEG references are used. Owner previews
+of hidden profiles are marked private. Email/SMTP settings and main are unchanged.
+Profile layout, long bios, private media and two-account access need device checks.
+
 Updater: map update banner and Settings checks now refresh published metadata
 before offering a download, bypass HTTP caches, and compare every complete debug
 release in the newest 40 feed entries rather than only four manifests. Compatible
@@ -95,9 +106,10 @@ Use this APK directly if an old updater still shows an older download.
 No new SQL is required. No live Auth/SMTP settings are changed. The requested
 shared signup quota/countdown is NOT yet implemented: it needs a chosen email
 sender and server-authoritative tracking, not per-phone guesses. Supabase's
-built-in sender remains limited to two Auth emails/hour project-wide.
+built-in sender is limited to two Auth emails/hour; configured custom SMTP uses
+your dashboard/provider limits instead. This APK changes neither setting.
 
-Full shared cards: Friends → a friend → Trips / Garage / Profile. No mixed feed
+Full shared cards: Friends → a friend's profile → Garage / Trips. No mixed feed
 of item bodies on the friend's landing page. Trips show cover, date, car,
 hh:mm:ss duration, distance and local-model AVG/PEAK speeds; Garage shows cover
 and the displayed car fields, including VIN/registration if entered. Detail
@@ -105,7 +117,8 @@ pages are read-only and include notes/linked photos/MP4s. Units follow the viewe
 Share full card includes its linked media after confirmation, not separate
 text-then-attach actions. For existing copies use Friends → My shared collection
 → Update shared cards from this phone. Only already-shared items are refreshed.
-Both phones need this update to display structured cards rather than raw JSON.
+Both phones need v0.19+ to display structured cards rather than raw JSON.
+Install v0.21+ for the profile-first layout described above.
 There is no new SQL migration if the Friends/media backend is already installed.
 Do not rerun that migration or the founder assignment just for this APK.
 No automatic sync; choose Update again after local edits. Full items exceeding
@@ -119,7 +132,7 @@ Password recovery: Profile → Ring setup → Forgot password (also on sign-in).
 Request one email, long-press/copy its ORIGINAL reset link without opening it,
 paste/verify it in RallyRun, then choose and confirm a new password. This avoids
 the currently configured localhost redirect without changing email settings.
-Built-in email limits still apply. Never post a recovery link or password in chat.
+Your configured sender's limits still apply. Never post a recovery link or password in chat.
 The entire password-reset email/delivery flow still needs a real-device check.
 
 ONLY IF STILL MISSING THE v0.17 BACKEND: download friends-media-upgrade.sql from

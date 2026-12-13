@@ -1,5 +1,27 @@
 # RallyRun — Android prototype
 
+## Version 0.21 debug — a friend's name opens their actual shared profile
+
+- Accepted friend rows show their name. Tapping it opens a profile header with
+  the shared name, circular avatar, banner and nonempty tagline/location/bio,
+  followed by **Garage** and **Trips** buttons side by side. There is no separate
+  redundant Profile collection button or profile-card list to click through.
+- The header reads the existing explicitly shared profile snapshot and private
+  authorized image references. Missing photos have neutral placeholders; when
+  no profile is shared the Ring nickname still appears and Garage/Trips remain
+  usable. Private local data is not automatically published or inferred.
+- Owners use **Friends → My shared collection → Share my profile with friends**
+  once, review the existing full-profile/photo confirmation, and publish. The
+  same page then offers Update my profile / Stop sharing my profile. Existing
+  shared profiles appear inline without republishing; old plain-text profiles
+  retain their bio and can be updated to add images. Use Update after edits.
+- Hidden profiles cannot render for friends. Image references must match the
+  profile post, owner, shared metadata and JPEG type. Reads remain authenticated
+  and subject to the existing server RLS; nothing becomes public.
+- No SQL, local-store, Auth/SMTP or main changes. The v0.20 direct-update fix is
+  retained. Automated model/privacy tests and APK upgrade checks do not replace
+  real two-phone visual checks, especially landscape and long profile text.
+
 ## Version 0.20 debug — refresh before offering an update
 
 - Both the map update banner and **Settings → Check for updates now** perform a

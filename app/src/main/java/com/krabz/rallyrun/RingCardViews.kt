@@ -16,14 +16,33 @@ class RingCardViews(private val host: Activity,private val images: RingImages) {
         setPadding(0,dp(6),0,dp(6));setTextIsSelectable(true)
     }
     private fun shape()=GradientDrawable().apply { setColor(look.surface);cornerRadius=dp(18).toFloat();setStroke(dp(1),look.border) }
-    private fun image(id: String?,height: Int,label: String,open: (String) -> Unit)=FrameLayout(host).apply {
-        background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(look.secondary,look.background,look.button)).apply { cornerRadius=dp(18).toFloat() };clipToOutline=true
+    private fun image(id: String?,height: Int,label: String,open: (String) -> Unit,circle: Boolean=false)=FrameLayout(host).apply {
+        background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(look.secondary,look.background,look.button)).apply {
+            if(circle) shape=GradientDrawable.OVAL else cornerRadius=dp(18).toFloat()
+        };clipToOutline=true
         addView(text(if(id==null) label else "Loading shared photo…",18f,true).apply { gravity=Gravity.CENTER },FrameLayout.LayoutParams(-1,-1))
         addView(ImageView(host).apply {
             scaleType=ImageView.ScaleType.CENTER_CROP;contentDescription=label
             if(id!=null) { images.load(this,id);setOnClickListener { open(id) } }
         },FrameLayout.LayoutParams(-1,-1))
         layoutParams=LinearLayout.LayoutParams(-1,dp(height))
+    }
+    fun profileHeader(profile: RingProfileHeader,open: (String) -> Unit)=LinearLayout(host).apply {
+        orientation=LinearLayout.VERTICAL;background=shape();setPadding(dp(16),dp(14),dp(16),dp(16))
+        layoutParams=LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(16) }
+        addView(LinearLayout(host).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            addView(text(profile.name,30f).apply { setPadding(0,0,dp(16),0) },LinearLayout.LayoutParams(0,-2,1f))
+            addView(image(profile.avatarId,88,if(profile.avatarId==null) profile.name.take(1).uppercase() else "Profile picture",open,true)
+                .apply { contentDescription="Profile picture for ${profile.name}" },LinearLayout.LayoutParams(dp(88),dp(88)))
+            setPadding(0,0,0,dp(16))
+        })
+        addView(image(profile.bannerId,156,"No shared banner yet",open))
+        if(profile.hidden) addView(text("PRIVATE PREVIEW · profile hidden from friends",12f,true))
+        if(profile.tagline.isNotBlank()) addView(text(profile.tagline,18f))
+        if(profile.location.isNotBlank()) addView(text(profile.location,13f,true))
+        if(profile.bio.isNotBlank()) addView(text(profile.bio,16f))
+        if(profile.legacy) addView(text("Older shared profile · its owner can update it to include their current pictures and details.",12f,true))
     }
     fun card(post: JSONObject,detail: Boolean,allowed: Set<String>,open: (String) -> Unit): LinearLayout {
         val kind=post.getString("kind");val document=RingCards.decode(post.getString("body"),kind)
