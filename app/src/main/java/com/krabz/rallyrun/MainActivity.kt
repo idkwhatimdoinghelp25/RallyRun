@@ -64,6 +64,30 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var routeButton: Button
     private lateinit var followButton: Button
     private lateinit var recordTripButton: Button
+    private lateinit var justDriveButton: Button
+    private lateinit var liveCueText: TextView
+    private lateinit var speedBubble: SpeedBubble
+    private var drivingFix: TripFix?=null
+    private var plannedTrip=false
+    private var liveGuide: LiveRouteGuide?=null
+    private var livePath: ReplayPath?=null
+    private var liveCues=listOf<BendCue>()
+    private var driveSpeech: DriveSpeech?=null
+    private var latestGuidance=""
+    private var liveResumeAt=Long.MAX_VALUE
+    private val driveTick=object : Runnable {
+        override fun run() {
+            if (!foreground) return
+            refreshDrivingUi()
+            val now=android.os.SystemClock.elapsedRealtime()
+            if (activeTrip!=null && plannedTrip && (drivingFix==null || !DrivingGps.fresh(drivingFix!!,now))) {
+                liveGuide?.pause();driveSpeech?.stop()
+                latestGuidance="Callouts paused · waiting for fresh, accurate GPS"
+                refreshDrivingUi()
+            }
+            main.postDelayed(this,1000)
+        }
+    }
     private var activeTrip: TripRecorder? = null
     private var pendingTrip: TripSummary? = null
     private var statsError = false
@@ -192,6 +216,8 @@ class MainActivity : Activity(), LocationListener {
         }
         routeDistance?.let { status.text = "${distanceLabel(it)} · about ${(routeSeconds / 60).toInt()} min\nRoute ready · replay available below." }
         updateTripUi()
+        refreshDrivingUi()
+        if (foreground && preferences.getString("speed_bubble","trips")=="always") beginLocation()
     }
     private fun label(text: String, size: Float = 14f) = TextView(this).apply {
         this.text = text
@@ -222,6 +248,7 @@ class MainActivity : Activity(), LocationListener {
         try {
             val state = TripStore(this).read()
             activeTrip = state.active?.let { TripRecorder(it) }; pendingTrip = state.pending
+            plannedTrip=activeTrip!=null && preferences.getBoolean("trip_planned",false)
         } catch (_: Exception) {
             statsError = true
             Toast.makeText(this,"Trip stats couldn't be read. Existing data was left untouched.",Toast.LENGTH_LONG).show()
@@ -338,6 +365,8 @@ class MainActivity : Activity(), LocationListener {
             setOnClickListener { openCameraLicence() }
         }
         top.addView(cameraCredit)
+        liveCueText=themed(label("",14f),"accent").apply { maxLines=3;visibility=View.GONE }
+        top.addView(liveCueText)
         root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(dp(14), dp(12), dp(14), 0)
         })
@@ -383,8 +412,10 @@ class MainActivity : Activity(), LocationListener {
         })
         replayButton = button("Replay route  ·  simulation") { startReplay() }.apply { visibility = View.GONE }
         bottom.addView(replayButton, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
-        recordTripButton = button("Start trip · GPS stats") { tripAction() }.apply { visibility = View.GONE }
+        recordTripButton = button("Start planned trip · GPS + callouts") { tripAction(true) }.apply { visibility = View.GONE }
         bottom.addView(recordTripButton,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(8) })
+        justDriveButton=button("Just drive · no destination needed") { tripAction(false) }
+        bottom.addView(justDriveButton,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(8) })
         val controls = LinearLayout(this)
         fun addControl(view: View, last: Boolean = false) {
             controls.addView(view, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
@@ -402,6 +433,8 @@ class MainActivity : Activity(), LocationListener {
         addControl(button("Profile") { showProfile() })
         addControl(button("Settings") { settings() }, true)
         bottom.addView(controls)
+        speedBubble=SpeedBubble(this)
+        root.addView(speedBubble)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             setMargins(dp(14), 0, dp(14), dp(12))
         })
@@ -627,6 +660,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun chooseDestination(point: LatLng, name: String) {
+        if (activeTrip!=null && plannedTrip) { Toast.makeText(this,"End the planned trip while parked before changing its destination.",Toast.LENGTH_LONG).show();return }
         destination = point
         destinationName = name
         clearRoute()
@@ -638,6 +672,8 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun clearRoute() {
+        liveGuide=null;livePath=null;liveCues=emptyList();driveSpeech?.stop()
+        if (activeTrip!=null && plannedTrip) latestGuidance="Callouts paused · route changed. End the trip and plan again when parked."
         replay?.dismiss()
         routeRevision++
         routeDistance = null
@@ -689,6 +725,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     private fun previewRoute() {
+        if (activeTrip!=null && plannedTrip) { Toast.makeText(this,"End the planned trip while parked before replanning. Current trip stats are kept.",Toast.LENGTH_LONG).show();return }
         if (busy) return
         if (startIsGps) {
             if (lastLocation == null || android.os.SystemClock.elapsedRealtimeNanos() - lastFixNanos > 120_000_000_000L) {
@@ -739,11 +776,15 @@ class MainActivity : Activity(), LocationListener {
                     Point.fromLngLat(pair.getDouble(0), pair.getDouble(1))
                 }
                 check(points.size >= 2) { "No route geometry returned." }
-                val instructions = RouteInstructions.parse(route, ReplayPath(points.map { RoadPoint(it.latitude(), it.longitude()) }))
+                val path=ReplayPath(points.map { RoadPoint(it.latitude(),it.longitude()) })
+                val instructions = RouteInstructions.parse(route,path)
+                val supported=points.size<=25_000 && path.length in 1.0..1_000_000.0
+                val drivingCues=if (supported) RouteInstructions.combine(path.cues(preferences.getString("bend_detail","detailed")=="detailed"),instructions) else emptyList()
                 main.post {
                     if (!isDestroyed && revision == routeRevision) {
                         routePoints = points
                         routeInstructions = instructions
+                        livePath=if (supported) path else null;liveCues=drivingCues
                         routeDistance = route.getDouble("distance")
                         routeSeconds = route.getDouble("duration")
                         replayButton.visibility = View.VISIBLE
@@ -958,7 +999,7 @@ class MainActivity : Activity(), LocationListener {
         }
         val wasManual = !startIsGps
         startIsGps = true
-        if (wasManual) clearRoute()
+        if (wasManual && !(activeTrip!=null && plannedTrip)) clearRoute()
         beginLocation()
         val point = lastLocation
         if (point != null && android.os.SystemClock.elapsedRealtimeNanos() - lastFixNanos <= 120_000_000_000L) {
@@ -989,9 +1030,28 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (foreground && !replaying && location.provider == LocationManager.GPS_PROVIDER && location.hasAccuracy()) {
-            activeTrip?.add(TripFix(location.latitude,location.longitude,location.elapsedRealtimeNanos/1_000_000,
+            val fix=TripFix(location.latitude,location.longitude,location.elapsedRealtimeNanos/1_000_000,
                 location.accuracy.toDouble(),if (location.hasSpeed()) location.speed.toDouble() else null,
-                if (android.os.Build.VERSION.SDK_INT >= 26 && location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond.toDouble() else null),android.os.SystemClock.elapsedRealtime())
+                if (android.os.Build.VERSION.SDK_INT >= 26 && location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond.toDouble() else null)
+            val now=android.os.SystemClock.elapsedRealtime()
+            activeTrip?.add(fix,now)
+            if (drivingFix==null || fix.timeMs>drivingFix!!.timeMs) {
+                drivingFix=fix
+                if (activeTrip!=null && plannedTrip && fix.timeMs>=liveResumeAt) {
+                    val guidance=liveGuide?.update(fix,now,preferences.getBoolean("imperial",false),
+                        preferences.getString("co_driver_personality","professional") ?: "professional",
+                        preferences.getString("cue_style","rally")=="rally")
+                    if (guidance!=null) {
+                        latestGuidance=guidance.status
+                        if (guidance.status.startsWith("Callouts paused")) driveSpeech?.stop()
+                        guidance.speech?.let { words ->
+                            if (preferences.getBoolean("live_voice",true) && driveSpeech?.say(words)!=true)
+                                latestGuidance+=" · Audio unavailable/busy; visual cue only"
+                        }
+                    }
+                }
+                refreshDrivingUi()
+            }
         }
         if (location.elapsedRealtimeNanos < lastFixNanos) return
         val first = lastLocation == null
@@ -1022,6 +1082,10 @@ class MainActivity : Activity(), LocationListener {
     private fun settings() {
         hideKeyboard()
         settingsScreen = SettingsScreen(this, ::applyAppearance, {
+            if (activeTrip!=null && plannedTrip) {
+                Toast.makeText(this,"End the planned trip while parked before changing its start.",Toast.LENGTH_LONG).show()
+                return@SettingsScreen
+            }
             map?.cameraPosition?.target?.let {
                 startIsGps = false
                 start = it
@@ -1058,9 +1122,10 @@ class MainActivity : Activity(), LocationListener {
                 check(path.length > 0) { "This route has no length." }
                 val cues = RouteInstructions.combine(path.cues(detailed), instructions)
                 main.post {
-                    if (!isDestroyed && foreground && revision == routeRevision) {
+                    if (!isDestroyed && foreground && revision == routeRevision && activeTrip==null && pendingTrip==null) {
                         val camera = map?.cameraPosition
                         replaying = true
+                        refreshDrivingUi()
                         roadBanner.visibility = View.GONE
                         bottomPanel.visibility = View.INVISIBLE
                         replay = ReplayScreen(this, path, cues) { point ->
@@ -1072,6 +1137,7 @@ class MainActivity : Activity(), LocationListener {
                                 replaying = false
                                 replay = null
                                 bottomPanel.visibility = View.VISIBLE
+                                drivingFix=null;refreshDrivingUi()
                                 if (!isDestroyed) {
                                     map?.style?.getSourceAs<GeoJsonSource>("replay")?.setGeoJson(FeatureCollection.fromFeatures(emptyArray<Feature>()))
                                     if (camera != null) map?.moveCamera(CameraUpdateFactory.newCameraPosition(camera))
@@ -1094,6 +1160,15 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    private fun refreshDrivingUi() {
+        if (!::speedBubble.isInitialized) return
+        speedBubble.refresh(drivingFix,android.os.SystemClock.elapsedRealtime(),activeTrip!=null,foreground,replaying)
+        if (::liveCueText.isInitialized) {
+            liveCueText.visibility=if (activeTrip!=null && plannedTrip && !replaying) View.VISIBLE else View.GONE
+            liveCueText.text=latestGuidance.ifBlank { "Callouts paused · route wasn't restored. Stats continue; end/replan when parked." }
+        }
+        if (!preferences.getBoolean("live_voice",true)) driveSpeech?.stop()
+    }
     private fun updateTripUi() {
         if (!::recordTripButton.isInitialized) return
         val trip = activeTrip?.summary(android.os.SystemClock.elapsedRealtime())
@@ -1101,9 +1176,11 @@ class MainActivity : Activity(), LocationListener {
         recordTripButton.text = when {
             trip != null -> "End trip · ${distanceLabel(trip.metres)} · ${StatsText.duration(trip.durationMs)}"
             pendingTrip != null -> "Review finished trip"
-            else -> "Start trip · GPS stats"
+            else -> "Start planned trip · GPS + callouts"
         }
+        if (::justDriveButton.isInitialized) justDriveButton.visibility=if (trip==null && pendingTrip==null) View.VISIBLE else View.GONE
         replayButton.isEnabled = activeTrip == null
+        refreshDrivingUi()
     }
     private fun checkpointTrip() {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -1112,7 +1189,7 @@ class MainActivity : Activity(), LocationListener {
         catch (_: Exception) { Toast.makeText(this,"Trip checkpoint couldn't be saved. Recording is still in memory; keep the app open and end/review when parked.",Toast.LENGTH_LONG).show() }
         lastTripCheckpoint = now
     }
-    private fun tripAction() {
+    private fun tripAction(planned: Boolean=true) {
         if (pendingTrip != null) { reviewTrip();return }
         if (activeTrip != null) {
             tripActionDialog = AlertDialog.Builder(this).setTitle("End trip?")
@@ -1122,13 +1199,15 @@ class MainActivity : Activity(), LocationListener {
                     try { TripStore(this).finish(summary) }
                     catch (e: Exception) { Toast.makeText(this,e.message ?: "Couldn't save the summary; recording continues.",Toast.LENGTH_LONG).show();return@setPositiveButton }
                     activeTrip = null; pendingTrip = summary
+                    liveGuide=null;driveSpeech?.close();driveSpeech=null;plannedTrip=false
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     updateTripUi();beginLocation();reviewTrip()
                 }.show()
             return
         }
         if (statsError) { Toast.makeText(this,"Existing stats couldn't be read. Starting a trip is disabled to protect them.",Toast.LENGTH_LONG).show();return }
-        if (routeDistance == null || replaying) { Toast.makeText(this,"Preview a real route first, and close replay.",Toast.LENGTH_LONG).show();return }
+        if (replaying || busy) { Toast.makeText(this,"Close replay or wait for route planning before starting.",Toast.LENGTH_LONG).show();return }
+        if (planned && routeDistance==null) { Toast.makeText(this,"Plan a route first, or choose Just drive.",Toast.LENGTH_LONG).show();return }
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(this,"Precise GPS permission is needed for trip stats. Grant it, then tap Start trip again.",Toast.LENGTH_LONG).show()
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION),10);return
@@ -1138,14 +1217,21 @@ class MainActivity : Activity(), LocationListener {
                 .setMessage("Trip stats need precise satellite location, not network estimates.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Location settings") { _,_ -> startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }.show();return
         }
-        tripActionDialog = AlertDialog.Builder(this).setTitle("Start this trip?")
-            .setMessage("Record actual GPS distance and speed estimates—not the preview or replay. The screen stays awake. Start and end while parked.\n\nRecording pauses when the app is backgrounded or the screen locks. Background time is excluded; GPS gaps aren't filled in. There is no live turn-by-turn navigation.\n\nA recovery summary is checkpointed privately on this phone about every 10 seconds; no GPS track is saved or uploaded. At the end choose Save to Trips or Don't save. No safety score can be inferred from GPS alone.")
+        tripActionDialog = AlertDialog.Builder(this).setTitle(if (planned) "Start planned drive?" else "Just drive?")
+            .setMessage((if (planned) "Foreground GPS-matched route callouts are experimental. They pause off-route, on uncertain position, GPS loss or backgrounding. No automatic rerouting, road survey, hazard detection or safe-speed/corner grades. Follow road signs and conditions, not the app. Voice uses your chosen Android engine; online voices may send cue text to its provider.\n\n" else "No destination needed. Record actual distance, time and speed estimates. No route callouts, even if a route is displayed.\n\n")+
+                "The screen stays awake. Start and end while parked. Recording and callouts pause when backgrounded or locked; background time is excluded and GPS gaps aren't filled in. A private recovery summary is checkpointed about every 10 seconds. No GPS track is saved or uploaded. End with Save to Trips or Don't save. Speed is an estimate, not a speed limit; no safety score.")
             .setNegativeButton("Cancel",null).setPositiveButton("Start trip") { _,_ ->
                 val now = android.os.SystemClock.elapsedRealtime()
-                val summary = TripSummary(java.util.UUID.randomUUID().toString(),destinationName.take(120),System.currentTimeMillis())
+                val summary = TripSummary(java.util.UUID.randomUUID().toString(),TripStart.title(planned,destinationName),System.currentTimeMillis())
                 try { TripStore(this).checkpoint(summary) }
                 catch (e: Exception) { Toast.makeText(this,e.message ?: "Couldn't start recording.",Toast.LENGTH_LONG).show();return@setPositiveButton }
                 activeTrip = TripRecorder(summary).also { it.resume(now) }
+                liveResumeAt=now
+                plannedTrip=planned;preferences.edit().putBoolean("trip_planned",planned).apply()
+                liveGuide=if (planned) livePath?.let { LiveRouteGuide(it,liveCues) } else null
+                driveSpeech?.close();driveSpeech=if (planned) DriveSpeech(this) else null
+                latestGuidance=if (liveGuide!=null) "Waiting for fresh GPS and forward route match" else "Callouts unavailable for this route; GPS stats still record"
+                drivingFix=null
                 lastTripCheckpoint = now
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 beginLocation();updateTripUi()
@@ -1374,21 +1460,27 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onStart() {
         super.onStart(); foreground = true; mapView.onStart()
-        activeTrip?.resume(android.os.SystemClock.elapsedRealtime())
+        liveResumeAt=android.os.SystemClock.elapsedRealtime()
+        activeTrip?.resume(liveResumeAt)
         if (activeTrip != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (startIsGps || activeTrip != null || preferences.getBoolean("road_alerts_enabled",false)) beginLocation()
+        if (startIsGps || activeTrip != null || preferences.getBoolean("road_alerts_enabled",false) || preferences.getString("speed_bubble","trips")=="always") beginLocation()
         main.post(roadTick)
+        main.post(driveTick)
+        if (activeTrip!=null && plannedTrip && driveSpeech==null) driveSpeech=DriveSpeech(this)
         if (pendingTrip != null) main.post { if (!isDestroyed && foreground) reviewTrip() }
     }
     override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance() }
     override fun onPause() { mapView.onPause(); super.onPause() }
     override fun onStop() {
+        liveGuide?.pause();driveSpeech?.close();driveSpeech=null;drivingFix=null
+        main.removeCallbacks(driveTick)
         activeTrip?.pause(android.os.SystemClock.elapsedRealtime()); checkpointTrip()
         foreground = false
         main.removeCallbacks(roadTick)
         roadBanner.visibility = View.GONE
         alertTone?.release(); alertTone = null
         replay?.dismiss()
+        refreshDrivingUi()
         try { locations.removeUpdates(this) } catch (_: SecurityException) { }
         mapView.onStop()
         super.onStop()
@@ -1400,6 +1492,7 @@ class MainActivity : Activity(), LocationListener {
     }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onDestroy() {
+        driveSpeech?.close();driveSpeech=null
         settingsScreen?.dismiss()
         replay?.dismiss()
         musicScreen?.dismiss()

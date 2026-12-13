@@ -35,7 +35,7 @@ if current[1] == 'com.krabz.rallyrun.next':
     print(f'::notice title=Separate Next install::{migration}', flush=True)
 opener = urllib.request.build_opener(NoRedirect)
 incompatible_next = False
-for artifact, name in [(16625158125, 'main-v0.12.0-debug17'), (16624009721, 'debug15'), (16622573866, 'main-v0.10.0-debug14'), (16620489348, 'debug13'), (16620233278, 'debug12'), (16619591734, 'debug11'), (16619086620, 'debug10'), (16617547859, 'debug9'), (16616728473, 'debug8'), (16615936603, 'debug7'), (16613633707, 'debug4'), (16614402416, 'debug5')]:
+for artifact, name in [(16626244847, 'main-v0.13.0-debug19'), (16625158125, 'main-v0.12.0-debug17'), (16624009721, 'debug15'), (16622573866, 'main-v0.10.0-debug14'), (16620489348, 'debug13'), (16620233278, 'debug12'), (16619591734, 'debug11'), (16619086620, 'debug10'), (16617547859, 'debug9'), (16616728473, 'debug8'), (16615936603, 'debug7'), (16613633707, 'debug4'), (16614402416, 'debug5')]:
     try:
         request = urllib.request.Request(
             f'https://api.github.com/repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{artifact}/zip',
