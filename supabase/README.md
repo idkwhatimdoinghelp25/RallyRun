@@ -1,3 +1,62 @@
+# v0.17 Friends/media upgrade (existing v0.15 backend)
+
+1. Keep the existing migration/data. **Do not rerun v0.15 or reset the database.**
+2. In the Supabase SQL Editor, run all of
+   `migrations/202612130002_friends_media.sql` once. It adds the reserved alias,
+   an admin-only assignment helper, `ring_media`, a private 6 MiB bucket, RLS and
+   an eight-slot attachment cap. It refuses to adopt a pre-existing bucket or
+   existing Storage object policies: if that guard fails, stop and review the
+   existing policies rather than weakening it. The whole migration rolls back.
+3. To assign alias **1**, use SQL Editor as administrator:
+
+   ```sql
+   select ring_private.assign_founder('YOUR_EXISTING_INVITE_CODE'::uuid);
+   select invite_code, invite_alias from public.ring_accounts
+   where invite_code='YOUR_EXISTING_INVITE_CODE'::uuid;
+   ```
+
+   Replace that placeholder with the owner's *current* code. Do not publish real
+   account IDs/codes/emails in source or use the first signup/nickname as owner
+   identity. The helper verifies the match and refuses to take `1` from someone
+   else; the original code remains unchanged. No app user can call the helper
+   or directly edit aliases. Do not paste passwords or email confirmation URLs.
+4. Install v0.17 over Next. Refresh **Profile → Ring setup** to see the alias.
+   **Friends → Invite a friend** accepts `1` and standard UUID codes. v0.16 and
+   older APKs still only accept the original UUID; they need an update for `1`.
+5. Under **Friends → My shared items**, publish a text item, then attach one of
+   its locally linked photos/MP4s. Preview before confirmation; cloud copy only,
+   no automatic upload. Photos are re-encoded without EXIF. Original MP4s can
+   still contain GPS/date/device/audio metadata: the UI warns explicitly.
+
+## v0.17 permission and phone checks
+
+- CI uses an isolated Supabase-compatible SQL fixture, including simplified
+  `storage.buckets`/`storage.objects`. It runs old and new permission tests and
+  rolls fixtures back. `tests/friends_media_rls.sql` is for the disposable CI
+  database only (alias `1` is assigned to a fake user). Do not run that fixture
+  suite against a live project where alias `1` may already belong to someone.
+- Real Supabase Storage upload/download HTTP behavior and Android image/video
+  behavior are **not certified by those fixtures**. Test using non-sensitive
+  media and two test accounts first. Do not disable confirmations globally just
+  to work around the built-in sender's email limits.
+- Stranger/pending account: no post/media bytes. Recipient must accept before
+  either can download. Open one friend's page: no combined feed of other friends.
+- Upload a small photo and MP4 <=6 MiB; recipient opens each. Images should be
+  correctly oriented with metadata stripped. Check actual video codecs/audio on
+  both phones. Other video containers are not offered; MP4 is not transcoded.
+- Hide an attachment or parent / remove / block: a new recipient download must
+  fail. Existing downloads can remain visible in memory until closed; screenshots
+  and copies cannot be recalled. Backgrounding closes Friends and its player.
+- Interrupt an upload: metadata is initially hidden, becomes shared only after
+  upload byte readback succeeds, and an interrupted slot may remain private.
+- Storage files/metadata are immutable except `is_shared`; no overwrite/delete
+  policies are granted. Hiding does not free storage or attachment slots. Eight
+  total slots per item includes hidden/incomplete rows. Cleanup/quota dashboards
+  and per-user storage/rate quotas are not implemented; authenticated abuse can
+  consume the project's quota. Monitor usage before broad public rollout.
+- Supabase project storage/egress quotas apply. No new paid plan, domain, SMTP
+  provider or email/auth setting is provisioned or changed by this revision.
+
 # My Ring v1 — debug preview
 
 This is **text-only**, not a finished photo-sharing release. No production Supabase

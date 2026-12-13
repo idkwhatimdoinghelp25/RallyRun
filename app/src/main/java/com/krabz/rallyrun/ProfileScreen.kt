@@ -91,14 +91,15 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
             body.addView(text("A nickname, a photo, a story—or keep it simple. You choose what belongs here.",15f,true))
         }
         body.addView(button("Edit profile · photos & info") { editProfile() })
-        body.addView(button("My Ring · optional private sharing") { ring?.dismiss();ring=MyRingScreen(host).also { it.show() } })
+        body.addView(button("Ring setup · account, nickname & invite code") { ring?.dismiss();ring=MyRingScreen(host,true).also { it.show() } })
         body.addView(text("Your collection",22f))
         body.addView(button("Trips  →  Your roadbook") { trips() })
         body.addView(button("Garage  →  ${s.cars.size} ${if (s.cars.size==1) "car" else "cars"}") { garage() })
-        body.addView(text("This profile and collection stay on this phone. Optional My Ring sharing uploads only text you explicitly preview and publish. Linked photos/videos stay local; signing in alone uploads none of these items.",12f,true))
+        body.addView(text("This profile and collection stay on this phone. Friends on the map opens your friends list and explicitly shared text/photos/short MP4s. Signing in alone uploads nothing; local media is only copied to the cloud when you choose and confirm an attachment.",12f,true))
         display(root,body)
     }
     private fun garage() {
+        pauseRingMedia()
         val s=state() ?: return
         val root=page("Garage") { profile() };val body=column()
         body.addView(text("YOUR CARS. YOUR WAY.",12f,true).apply { letterSpacing=.1f })
@@ -125,6 +126,7 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
         root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
         setContentView(root);window?.setLayout(-1,-1);root.requestApplyInsets()
     }
+    fun pauseRingMedia() { ring?.dismiss();ring=null }
     private fun car(id: String) {
         val s=state() ?: return;val c=s.cars.firstOrNull { it.id==id } ?: run { garage();return }
         val root=page("Your car") { garage() };val body=column()

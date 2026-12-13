@@ -60,6 +60,11 @@ jobs:
             app/build/outputs/apk/debug/build-compatibility.txt
           retention-days: 14
           if-no-files-found: error
+      - name: Require same-commit My Ring permission tests
+        if: github.ref == 'refs/heads/aria/map-first'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/check_ring_ci.py
       - name: Publish verified debug update
         if: github.ref == 'refs/heads/aria/map-first'
         env:

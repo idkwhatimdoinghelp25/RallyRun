@@ -1,5 +1,45 @@
 # RallyRun — Android prototype
 
+## Version 0.17 debug — Friends, founder invite alias and private media
+
+- **Friends** is now a top-level map button beside Profile and Settings, on a
+  separate navigation row so labels do not get squeezed on narrow phones.
+  It lists accepted friends and pending requests. Tap one friend to see only
+  that person's shared items. **My shared items** manages your own publications.
+- **Profile → Ring setup** retains account/sign-in, nickname and invite-code
+  setup. The administrator can assign reserved alias **1** to one existing
+  account; its UUID code still works. The APK cannot claim/reassign this alias.
+- Explicit attachment sharing: first publish a profile/car/trip text snapshot,
+  then choose one of that item's locally linked photos or MP4s, preview it and
+  confirm **Share → Upload & share**. Nothing auto-uploads or auto-syncs. Only
+  supported local content links are offered; original filenames/URIs are not
+  uploaded as metadata. Eight attachment slots per item, including hidden or
+  interrupted ones; source/prepared files must each be <=6 MiB. No resumable
+  upload or large-video support in this preview.
+- Photos are bounded to 2048-pixel decode samples, orientation-adjusted and
+  re-encoded to JPEG without EXIF metadata. MP4s are uploaded **unchanged** and
+  may contain location/date/device metadata, faces, plates and audio. A warning
+  requires explicit confirmation. Animated photos become a still JPEG.
+- Media uses the private `ring-media` bucket and JWT-authorized downloads, not
+  public/signed URLs. Owner/friend/post/attachment access is checked on new
+  downloads. Removing/blocking a friend or hiding an item revokes future
+  authorized reads, not already downloaded/in-memory copies. Previews are
+  memory-only; video is tap-to-play, and Friends dialogs/playback close on
+  backgrounding. Friends cannot open during a recorded/pending trip.
+- **Apply the new additive backend migration first** (see supabase/README.md).
+  The app remains usable for text if it is missing, but alias/media features
+  require it. No auth/email settings are changed; no administrator key ships.
+  Uploads and downloads consume your Supabase storage/bandwidth quotas. Private
+  hidden/orphan files are retained; permanent cloud cleanup is not implemented.
+- Debug publication now also waits for **same-commit SQL permission checks**.
+  Main and its v0.16 release remain unchanged. Update only through this debug
+  feed until the owner explicitly requests another main promotion.
+
+Automated SQL fixtures test aliases, spoofing, strangers, pending/accepted and
+transitive access, hidden parents/media, removal/block and storage boundaries.
+They do not replace real Storage HTTP, photo conversion, video-codec, lifecycle,
+network interruption or two-phone tests. Device testing remains required.
+
 ## Version 0.16 debug — startup update checks
 
 The map checks this public repository's **published debug releases**, in the

@@ -65,6 +65,7 @@ class RingClient(context: Context) {
             if (code !in 200..299) {
                 val detail=runCatching { JSONObject(raw) }.getOrNull()
                 if (detail?.optString("code") in listOf("PGRST205","PGRST202","42P01")) error("My Ring database setup is not installed yet. Run the supplied Supabase migration and permission tests first.")
+                if (path.startsWith("/auth/") && code==429 && raw.contains("email",true)) error("This project's email-sending limit is reached. Wait before retrying; another phone or emulator will not reset it. Already confirmed? Use Sign in.")
                 error((detail?.optString("msg")?.takeIf { it.isNotBlank() } ?: detail?.optString("message")?.takeIf { it.isNotBlank() }
                     ?: detail?.optString("error_description")?.takeIf { it.isNotBlank() } ?: "Request failed (HTTP $code). Please retry.").take(240))
             }
@@ -95,10 +96,61 @@ class RingClient(context: Context) {
         val s=session();request("/rest/v1/rpc/$name","POST",data,s.getString("access_token"));Unit
     }
     fun rows(table: String,query: String=""): JSONArray=synchronized(lock) {
-        require(table in listOf("ring_accounts","ring_profiles","ring_connections","ring_posts"))
+        require(table in listOf("ring_accounts","ring_profiles","ring_connections","ring_posts","ring_media"))
         val s=session();JSONArray(request("/rest/v1/$table?select=*&$query",token=s.getString("access_token")))
     }
     fun me(): String=synchronized(lock) { session().getString("user_id") }
+    fun publishMedia(postId: String,media: PreparedRingMedia): Unit=synchronized(lock) {
+        val s=session();java.util.UUID.fromString(postId)
+        require(RingMediaRules.validSize(media.bytes.size.toLong()))
+        val id=java.util.UUID.randomUUID().toString()
+        val owner=s.getString("user_id");val path=RingMediaRules.path(owner,id,media.mime)
+        val metadata=JSONObject().put("id",id).put("post_id",postId).put("owner_id",owner)
+            .put("mime",media.mime).put("byte_size",media.bytes.size).put("sha256",media.digest).put("object_path",path).put("is_shared",false)
+        request("/rest/v1/ring_media","POST",metadata,s.getString("access_token"),"return=representation")
+        // An interrupted upload leaves hidden metadata; it never grants a friend a partial file.
+        storage(path,"POST",s.getString("access_token"),media.bytes,media.mime)
+        val readback=storage(path,"GET",s.getString("access_token"))
+        check(readback.contentEquals(media.bytes)) { "Could not verify media upload. It remains hidden; refresh before retrying." }
+        request("/rest/v1/ring_media?id=eq.$id&owner_id=eq.$owner","PATCH",JSONObject().put("is_shared",true),s.getString("access_token"),"return=representation")
+        val confirmed=JSONArray(request("/rest/v1/ring_media?select=*&id=eq.$id",token=s.getString("access_token")))
+        check(confirmed.length()==1 && confirmed.getJSONObject(0).getBoolean("is_shared")) { "Could not verify media publication. Refresh before retrying." }
+    }
+    fun hideMedia(id: String)=synchronized(lock) {
+        java.util.UUID.fromString(id);val s=session()
+        val result=JSONArray(request("/rest/v1/ring_media?id=eq.$id&owner_id=eq.${s.getString("user_id")}","PATCH",JSONObject().put("is_shared",false),s.getString("access_token"),"return=representation"))
+        check(result.length()==1 && !result.getJSONObject(0).getBoolean("is_shared")) { "Could not verify the attachment was hidden." }
+        val confirmed=JSONArray(request("/rest/v1/ring_media?select=is_shared&id=eq.$id",token=s.getString("access_token")))
+        check(confirmed.length()==1 && !confirmed.getJSONObject(0).getBoolean("is_shared")) { "Refresh before retrying." }
+    }
+    fun downloadMedia(id: String): PreparedRingMedia=synchronized(lock) {
+        java.util.UUID.fromString(id);val s=session()
+        val m=JSONArray(request("/rest/v1/ring_media?select=*&id=eq.$id",token=s.getString("access_token"))).optJSONObject(0)
+            ?: error("This media is no longer shared with you.")
+        val path=RingMediaRules.path(m.getString("owner_id"),m.getString("id"),m.getString("mime"))
+        check(path==m.getString("object_path") && RingMediaRules.validSize(m.getLong("byte_size")))
+        val bytes=storage(path,"GET",s.getString("access_token"))
+        val prepared=PreparedRingMedia(bytes,m.getString("mime"))
+        check(bytes.size.toLong()==m.getLong("byte_size") && prepared.digest==m.getString("sha256")) { "Media integrity check failed." }
+        prepared
+    }
+    private fun storage(path: String,method: String,token: String,body: ByteArray?=null,mime: String?=null): ByteArray {
+        require(Regex("[0-9a-f-]{36}/[0-9a-f-]{36}\\.(jpg|mp4)").matches(path))
+        val prefix=if(method=="GET") "/storage/v1/object/authenticated/" else "/storage/v1/object/"
+        val c=URL(BASE+prefix+RingMediaRules.BUCKET+"/"+path).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout=15000;c.readTimeout=60000;c.instanceFollowRedirects=false;c.requestMethod=method
+            c.setRequestProperty("apikey",KEY);c.setRequestProperty("Authorization","Bearer $token")
+            c.setRequestProperty("Cache-Control","no-store")
+            if(body!=null) { c.setRequestProperty("Content-Type",mime);c.setRequestProperty("x-upsert","false");c.doOutput=true;c.setFixedLengthStreamingMode(body.size);c.outputStream.use { it.write(body) } }
+            val code=c.responseCode
+            if(code !in 200..299) error("Private media request failed (HTTP $code). Check the media migration, sign-in and sharing access; uploads are limited to 6 MiB. Nothing local was changed.")
+            return c.inputStream.use { input ->
+                val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192)
+                while(true) { val n=input.read(buffer);if(n<0) break;check(out.size()+n<=RingMediaRules.MAX_BYTES) { "Media response too large." };out.write(buffer,0,n) };out.toByteArray()
+            }
+        } finally { c.disconnect() }
+    }
     fun publish(p: RingPublication)=synchronized(lock) {
         val s=session()
         val result=request("/rest/v1/ring_posts?on_conflict=owner_id,kind,source_id","POST",JSONObject()

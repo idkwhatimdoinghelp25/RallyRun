@@ -10,8 +10,8 @@ android {
         applicationId = "com.krabz.rallyrun.next"
         minSdk = 23
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.16.0"
+        versionCode = 17
+        versionName = "0.17.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -28,6 +28,7 @@ android {
     }
 }
 dependencies {
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("org.maplibre.gl:android-sdk:11.8.0")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")

@@ -17,7 +17,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /** Explicit opt-in cloud surface, isolated from every local write path. */
-class MyRingScreen(private val host: Activity): Dialog(host,android.R.style.Theme_Material_NoActionBar) {
+class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=false): Dialog(host,android.R.style.Theme_Material_NoActionBar) {
     private val client=RingClient(host)
     private val worker=Executors.newSingleThreadExecutor()
     private val look get()=Appearance(host)
@@ -26,6 +26,8 @@ class MyRingScreen(private val host: Activity): Dialog(host,android.R.style.Them
     private var busy=false
     private var closed=false
     private var prompt: Dialog?=null
+    private var mediaViewer: RingMediaViewer?=null
+    private var selectedOwner: String?=null
     private fun dp(n: Int)=(n*host.resources.displayMetrics.density).toInt()
     private fun text(value: String,small: Boolean=false)=TextView(host).apply {
         text=value;textSize=if (small) 13f else 17f;setTextColor(if (small) look.muted else look.text)
@@ -80,7 +82,7 @@ class MyRingScreen(private val host: Activity): Dialog(host,android.R.style.Them
             .setView(ScrollView(host).apply { addView(text(message).apply { setPadding(dp(20),dp(8),dp(20),dp(8)) }) })
             .setNegativeButton("Cancel",null).setPositiveButton(positive) { _,_ -> if (!busy && !closed) action() }.show()
     }
-    override fun onCreate(saved: Bundle?) { super.onCreate(saved);if (client.signedIn()) { page("My Ring");reload() } else auth() }
+    override fun onCreate(saved: Bundle?) { super.onCreate(saved);if (client.signedIn()) { page(if(setupOnly) "Ring setup" else "Friends");reload() } else auth() }
     private fun auth() {
         page("My Ring · account")
         body.addView(text("Optional accounts. RallyRun still works locally without one."))
@@ -97,23 +99,29 @@ class MyRingScreen(private val host: Activity): Dialog(host,android.R.style.Them
             val e=email.text.toString();val p=password.text.toString();password.text.clear()
             work("Signing in…",{ client.signIn(e,p) }) { reload() }
         })
-        body.addView(text("Preview v1: direct connections and text sharing only. Photos/video remain local. Account recovery and account deletion are not in this preview; keep using local-only mode if you need those features now.",true))
+        body.addView(text("Friends sharing is optional. Local files stay local unless you explicitly publish text or select a photo/MP4 attachment. Account recovery and account deletion are not in this preview.",true))
     }
-    private data class Snapshot(val me: String,val accounts: JSONArray,val profiles: JSONArray,val connections: JSONArray,val posts: JSONArray)
+    private data class Snapshot(val me: String,val accounts: JSONArray,val profiles: JSONArray,val connections: JSONArray,val posts: JSONArray,val media: JSONArray,val mediaReady: Boolean)
     private fun reload() {
         // Also leaves a recovery path if secure session storage is invalidated.
         if (!::body.isInitialized) page("My Ring")
         if (body.childCount==0) body.addView(button("Sign in again") { auth() })
         work("Refreshing My Ring…",{
             val me=client.me()
+            var mediaReady=true
+            val media=if(setupOnly) JSONArray() else try { client.rows("ring_media","limit=1601&order=id") } catch(e: Exception) {
+                if(e.message?.contains("not installed yet")!=true) throw e
+                mediaReady=false;JSONArray()
+            }
             Snapshot(me,client.rows("ring_accounts"),client.rows("ring_profiles"),
-                client.rows("ring_connections","limit=201"),client.rows("ring_posts","limit=201&order=id"))
+                client.rows("ring_connections","limit=201"),client.rows("ring_posts","limit=201&order=id"),media,mediaReady)
         }) { show(it) }
     }
     private fun items(a: JSONArray)=(0 until a.length()).map { a.getJSONObject(it) }
     private fun show(s: Snapshot) {
-        page("My Ring")
-        body.addView(text("Accepted direct connections can read all your currently shared items. They cannot edit them or see each other's content through you.",true))
+        if(!setupOnly) { if(selectedOwner==null) friends(s) else shared(s);return }
+        page("Ring setup")
+        body.addView(text("Set up your optional account here. Open Friends beside Profile on the map to view friends and share items.",true))
         body.addView(button("Refresh") { reload() })
         body.addView(button("Sign in again / use another account") { auth() })
         body.addView(button("Sign out · keep local data") {
@@ -127,31 +135,53 @@ class MyRingScreen(private val host: Activity): Dialog(host,android.R.style.Them
         })
         val account=items(s.accounts).firstOrNull()
         if (account==null) { body.addView(text("Save a nickname first to create your private invite code. Your local profile is not copied."));return }
-        val code=account.getString("invite_code")
+        val code=RingInvites.display(account.getString("invite_code"),account.optString("invite_alias"))
         body.addView(text("Your invite code\n$code"))
         body.addView(button("Copy invite code") {
             (host.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("RallyRun invite",code))
             status.text="Copied. Send privately to a mate. It allows a request—not access to your shared items."
         })
-        val invite=field("Paste your mate's invite code",36)
-        body.addView(button("Send connection request") {
-            val target=runCatching { UUID.fromString(invite.text.toString().trim()).toString() }.getOrNull()
-            if (target==null) status.text="Paste the full invite code." else
-                work("Sending request…",{ client.rpc("ring_request",JSONObject().put("code",target)) }) { reload() }
-        })
+    }
+    private fun invite(s: Snapshot) {
+        val account=items(s.accounts).firstOrNull()
+        if(account==null) { status.text="Open Profile → Ring setup and save a nickname first.";return }
+        val code=RingInvites.display(account.getString("invite_code"),account.optString("invite_alias"))
+        val input=EditText(host).apply { hint="Mate's invite code";isSingleLine=true;filters=arrayOf(InputFilter.LengthFilter(36)) }
+        val view=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(8));addView(text("Your invite: $code\nRequests require acceptance before sharing."));addView(input) }
+        prompt=AlertDialog.Builder(host).setTitle("Invite a friend").setView(view).setNegativeButton("Cancel",null)
+            .setPositiveButton("Send request",null).create()
+        prompt?.show()
+        (prompt as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val target=RingInvites.normalize(input.text.toString())
+            if(target==null) input.error="Paste the full code, or the reserved code 1." else {
+                prompt?.dismiss()
+                work("Sending request…",{ client.rpc(RingInvites.endpoint(target),JSONObject().put("code",target)) }) { reload() }
+            }
+        }
+    }
+    private fun friends(s: Snapshot) {
+        page("Friends")
+        body.addView(text("Tap an accepted friend to see only what they've shared. Requests alone grant no access.",true))
+        body.addView(button("Refresh") { reload() })
+        body.addView(button("Invite a friend…") { invite(s) })
+        body.addView(button("My shared items · publish / manage") { selectedOwner=s.me;show(s) })
+        if(s.accounts.length()==0) body.addView(text("First open Profile → Ring setup, sign in and save your nickname.",true))
+        if(!s.mediaReady) body.addView(text("Media needs the new Supabase friends/media migration. Existing text sharing still works.",true))
         val names=items(s.profiles).associate { it.getString("user_id") to it.getString("display_name") }
-        body.addView(text("Connections & requests"))
+        body.addView(text("Your friends & requests"))
         val connections=items(s.connections).filter { it.getString("status")!="removed" }
         if (connections.isEmpty()) body.addView(text("No connections yet. Both people must agree before sharing access.",true))
         for (c in connections.take(200)) {
             val id=c.getString("id");val incoming=c.getString("recipient")==s.me
             val other=c.getString(if (incoming) "requester" else "recipient");val state=c.getString("status")
-            body.addView(text("${names[other] ?: "Connection ${other.take(8)}"} · $state"))
+            val label=names[other] ?: "Friend ${other.take(8)}"
+            if(state=="accepted") body.addView(button("$label  →  Shared items") { selectedOwner=other;show(s) })
+            else body.addView(text("$label · ${if(state=="pending") if(incoming) "incoming request" else "request sent" else state}"))
             fun respond(action: String)=work("Updating connection…",{
                 client.rpc("ring_respond",JSONObject().put("connection_id",id).put("action",action))
             }) { reload() }
             if (state=="pending" && incoming) body.addView(button("Accept request") {
-                confirm("Accept connection?","This person will be able to read every item you currently share with My Ring, including future items you publish. Local-only items remain private.","Accept") { respond("accept") }
+                    confirm("Accept connection?","This person will be able to read every text item and photo/video you currently share, including future items you publish. Local-only items remain private.","Accept") { respond("accept") }
             })
             if (state!="blocked") {
                 body.addView(button(if (state=="pending") "Decline / cancel request…" else "Remove connection…") {
@@ -163,19 +193,42 @@ class MyRingScreen(private val host: Activity): Dialog(host,android.R.style.Them
             }
         }
         if (s.connections.length()>200) body.addView(text("Showing up to 200 connections; pagination is not in this preview.",true))
-        body.addView(text("Publish from this phone"))
-        body.addView(text("Each button opens the exact text preview before uploading. No automatic sync. Photos, videos, VIN, registration, speed and GPS tracks are excluded. Check free-text notes for personal information yourself.",true))
-        body.addView(button("Choose profile / car / trip to share…") { choosePublication() })
-        body.addView(text("Shared items · latest fetched snapshot"))
-        val posts=items(s.posts)
+    }
+    private fun shared(s: Snapshot) {
+        val owner=selectedOwner ?: return
+        val own=owner==s.me
+        val accepted=own || items(s.connections).any { it.getString("status")=="accepted" && setOf(it.getString("requester"),it.getString("recipient"))==setOf(s.me,owner) }
+        page(if(own) "My shared items" else items(s.profiles).firstOrNull { it.getString("user_id")==owner }?.getString("display_name") ?: "Friend")
+        body.addView(button("← Friends") { selectedOwner=null;show(s) })
+        body.addView(button("Refresh sharing access") { pauseMedia();reload() })
+        if(!accepted) { body.addView(text("This friendship is no longer active. Nothing is available to open."));return }
+        if(own) {
+            body.addView(text("All accepted friends can read shared items. Publish text first, then attach only the media you select. Nothing auto-syncs; private local originals stay unchanged.",true))
+            body.addView(button("Choose profile / car / trip to share…") { choosePublication() })
+        }
+        val posts=items(s.posts).filter { it.getString("owner_id")==owner }
         if (posts.isEmpty()) body.addView(text("No visible shared items yet.",true))
         for (p in posts.take(200)) {
-            val own=p.getString("owner_id")==s.me
-            body.addView(text("${p.getString("title")} · ${if (own) "you" else names[p.getString("owner_id")] ?: "connection"}${if (!p.getBoolean("is_shared")) " · hidden" else ""}"))
+            body.addView(text("${p.getString("title")}${if (!p.getBoolean("is_shared")) " · hidden" else ""}"))
             body.addView(text(p.getString("body"),true))
+            val attachments=items(s.media).filter { it.getString("post_id")==p.getString("id") }
+            if(own && s.mediaReady && p.getBoolean("is_shared")) body.addView(button("Attach a linked photo / short MP4… · ${attachments.size}/8") { chooseAttachment(p,attachments.size) })
+            for((index,m) in attachments.withIndex()) {
+                val id=m.getString("id");val visible=m.getBoolean("is_shared")
+                body.addView(button("${if(m.getString("mime").startsWith("video/")) "▶ Video" else "▧ Photo"} ${index+1}${if(!visible) " · hidden / incomplete" else ""} · open") {
+                    work("Checking access & downloading private media…",{ client.downloadMedia(id) }) { media ->
+                        if(!closed) runCatching { mediaViewer?.dismiss();mediaViewer=RingMediaViewer(host,media).also { it.show() } }.onFailure { status.text="This media cannot be displayed on this phone." }
+                    }
+                })
+                if(own && visible) body.addView(button("Hide attachment ${index+1}…") {
+                    confirm("Hide attachment?","Stops future authorized downloads. The private cloud file is retained and downloaded copies cannot be recalled.","Hide") {
+                        work("Hiding attachment…",{ client.hideMedia(id) }) { pauseMedia();reload() }
+                    }
+                })
+            }
             if (own && p.getBoolean("is_shared")) body.addView(button("Stop sharing this item…") {
                 confirm("Stop sharing?","This hides the cloud copy from your connections. Your local original and the owner's cloud copy stay. Previously downloaded copies cannot be recalled.","Stop sharing") {
-                    work("Stopping sharing…",{ client.hide(p.getString("id")) }) { reload() }
+                    work("Stopping sharing…",{ client.hide(p.getString("id")) }) { pauseMedia();reload() }
                 }
             })
         }
@@ -188,11 +241,32 @@ class MyRingScreen(private val host: Activity): Dialog(host,android.R.style.Them
             prompt=AlertDialog.Builder(host).setTitle("Choose one item · text only")
                 .setItems(choices.map { "${it.kind}: ${it.title}" }.toTypedArray()) { _,which ->
                     val p=choices[which]
-                    confirm("Publish to My Ring?","ALL accepted direct connections can read this.\n\n${p.title}\n\n${p.body}\n\nOnly the text above is uploaded. This is a snapshot; local edits do not sync automatically.","Publish text") {
+                    confirm("Publish to Friends?","ALL accepted friends can read this.\n\n${p.title}\n\n${p.body}\n\nOnly the text above is uploaded now. Existing attachments on a previously hidden item become accessible again when republished. Local edits do not auto-sync.","Publish text") {
                         work("Publishing chosen text…",{ client.publish(p) }) { reload() }
                     }
                 }.setNegativeButton("Cancel",null).show()
         } catch (_: Exception) { status.text="Could not read local items. Nothing was uploaded or overwritten." }
     }
-    override fun dismiss() { closed=true;prompt?.dismiss();worker.shutdown();super.dismiss() }
+    private fun chooseAttachment(post: JSONObject,count: Int) {
+        if(count>=RingMediaRules.MAX_PER_POST) { status.text="Eight attachment slots are used, including hidden/incomplete ones. Cloud cleanup is not in this preview.";return }
+        try {
+            val p=RingPublication(post.getString("kind"),post.getString("source_id"),post.getString("title"),post.getString("body"))
+            val choices=RingMediaRules.choices(p,PersonalStore(host).read(),TripStore(host).read().saved)
+            if(choices.isEmpty()) { status.text="Link a local photo or MP4 to this profile/car/trip first. No supported linked media was found.";return }
+            prompt=AlertDialog.Builder(host).setTitle("Choose ONE attachment · max 6 MiB")
+                .setItems(choices.map { "${it.label} · ${if(it.mime=="video/mp4") "MP4" else "photo"}" }.toTypedArray()) { _,which ->
+                    val choice=choices[which]
+                    work("Preparing selected attachment locally…",{ RingMediaPreparation.read(host,choice) }) { prepared ->
+                        mediaViewer?.dismiss();mediaViewer=RingMediaViewer(host,prepared) {
+                            confirm("Upload this selected attachment?","${choice.label} · ${prepared.bytes.size/1024} KiB\n\nALL accepted friends can download a cloud copy. Nothing else is uploaded. Photos are resized/re-encoded without EXIF metadata. MP4 is uploaded unchanged and MAY CONTAIN LOCATION, date, device metadata, faces, plates and audio. Only share media you have permission to share. Copies cannot be recalled. Storage and bandwidth use your Supabase project's quota.","Upload & share") {
+                                pauseMedia()
+                                work("Uploading & verifying selected media…",{ client.publishMedia(post.getString("id"),prepared) }) { reload() }
+                            }
+                        }.also { it.show() }
+                    }
+                }.setNegativeButton("Cancel",null).show()
+        } catch(e: Exception) { status.text=e.message ?: "Could not read local attachments. Nothing was uploaded." }
+    }
+    fun pauseMedia() { mediaViewer?.dismiss();mediaViewer=null }
+    override fun dismiss() { closed=true;pauseMedia();prompt?.dismiss();worker.shutdown();super.dismiss() }
 }

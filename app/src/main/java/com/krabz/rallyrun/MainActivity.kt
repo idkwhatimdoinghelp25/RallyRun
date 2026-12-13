@@ -96,6 +96,7 @@ class MainActivity : Activity(), LocationListener {
     private var statsPickerTrip: String? = null
     private var statsPickerCover = false
     private var profileScreen: ProfileScreen? = null
+    private var friendsScreen: MyRingScreen? = null
     private lateinit var updateBanner: TextView
     private var updateOffer: UpdateOffer? = null
     private val appUpdates by lazy { AppUpdates(this, {
@@ -448,10 +449,13 @@ class MainActivity : Activity(), LocationListener {
             followButton.setTextColor(if (following) appearance.accentInk else appearance.text)
             if (following) locate()
         }
-        addControl(followButton)
-        addControl(button("Profile") { showProfile() })
-        addControl(button("Settings") { settings() }, true)
+        addControl(followButton,true)
         bottom.addView(controls)
+        val navigation=LinearLayout(this)
+        listOf("Profile" to { showProfile() },"Friends" to { showFriends() },"Settings" to { settings() }).forEachIndexed { index,(title,action) ->
+            navigation.addView(button(title,action),LinearLayout.LayoutParams(0,dp(46),1f).apply { if(index<2) rightMargin=dp(6) })
+        }
+        bottom.addView(navigation)
         speedBubble=SpeedBubble(this)
         root.addView(speedBubble)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
@@ -1295,6 +1299,12 @@ class MainActivity : Activity(), LocationListener {
         if (profileScreen?.isShowing == true) return
         profileScreen=ProfileScreen(this,::showStats,::choosePersonalMedia).also { it.show() }
     }
+    private fun showFriends() {
+        if(activeTrip!=null || pendingTrip!=null) {
+            Toast.makeText(this,"Finish the trip and open Friends while parked.",Toast.LENGTH_LONG).show();return
+        }
+        friendsScreen?.dismiss();friendsScreen=MyRingScreen(this).also { it.show() }
+    }
     private fun showPersonalResult(carId: String?) {
         if (profileScreen?.isShowing == true) profileScreen?.mediaUpdated(carId)
         else profileScreen=ProfileScreen(this,::showStats,::choosePersonalMedia,carId).also { it.show() }
@@ -1494,6 +1504,7 @@ class MainActivity : Activity(), LocationListener {
     override fun onPause() { mapView.onPause(); super.onPause() }
     override fun onStop() {
         appUpdates.pause()
+        friendsScreen?.dismiss();friendsScreen=null;profileScreen?.pauseRingMedia()
         liveGuide?.pause();driveSpeech?.close();driveSpeech=null;drivingFix=null
         main.removeCallbacks(driveTick)
         activeTrip?.pause(android.os.SystemClock.elapsedRealtime()); checkpointTrip()
@@ -1515,6 +1526,7 @@ class MainActivity : Activity(), LocationListener {
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onDestroy() {
         appUpdates.close()
+        friendsScreen?.dismiss()
         driveSpeech?.close();driveSpeech=null
         settingsScreen?.dismiss()
         replay?.dismiss()

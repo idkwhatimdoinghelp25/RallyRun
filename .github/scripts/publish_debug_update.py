@@ -85,7 +85,14 @@ listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
 See README and supabase/README.md at commit `{sha}` for features and limitations.
-My Ring is still text-only; existing local items are never automatically uploaded.
+Friends now has a top-level button and per-friend shared-item views. Account setup
+stays in Profile. Explicit photo / short MP4 attachments need the new friends/media
+Supabase migration; originals are never automatically uploaded. Photos are
+re-encoded without EXIF; MP4s retain original metadata and require confirmation.
+Attachments are limited to 6 MiB each, eight slots per item, in a private bucket.
+Read README and supabase/README.md before enabling media. SQL permission tests for
+this same commit must also pass before publishing this update. Founder alias 1
+needs a separate administrator assignment; the APK cannot claim it.
 The app checks published debug release metadata through GitHub; installation is
 always manual and Android-controlled. CI artifacts alone are not update offers.
 
