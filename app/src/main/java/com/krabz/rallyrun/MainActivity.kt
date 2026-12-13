@@ -96,7 +96,6 @@ class MainActivity : Activity(), LocationListener {
     private var statsPickerTrip: String? = null
     private var statsPickerCover = false
     private var profileScreen: ProfileScreen? = null
-    private var ringScreen: MyRingScreen? = null
     private var personalPickerKind = 0
     private var personalPickerCar: String? = null
     private val personalWorker = Executors.newSingleThreadExecutor()
@@ -434,7 +433,6 @@ class MainActivity : Activity(), LocationListener {
         }
         addControl(followButton)
         addControl(button("Profile") { showProfile() })
-        addControl(button("My Ring") { ringScreen?.dismiss();ringScreen=MyRingScreen(this).also { it.show() } })
         addControl(button("Settings") { settings() }, true)
         bottom.addView(controls)
         speedBubble=SpeedBubble(this)
@@ -1499,7 +1497,6 @@ class MainActivity : Activity(), LocationListener {
     override fun onDestroy() {
         driveSpeech?.close();driveSpeech=null
         settingsScreen?.dismiss()
-        ringScreen?.dismiss()
         replay?.dismiss()
         musicScreen?.dismiss()
         musicBrowser?.dismiss()
