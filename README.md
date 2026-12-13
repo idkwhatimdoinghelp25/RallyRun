@@ -1,5 +1,32 @@
 # RallyRun — Android prototype
 
+## Version 0.18 debug — password recovery and clearer database setup
+
+- **Forgot password?** is available on the sign-in screen and under **Profile →
+  Ring setup**, including while signed in. Request one reset email, long-press
+  and copy its **original** reset link (do not open it), paste/verify it in the
+  app, then choose and confirm a new password. The current localhost redirect
+  does not need to change. No SMTP, domain, auth/email settings or paid services
+  are changed. Built-in email limits/delivery restrictions still apply.
+- Only HTTPS recovery links from this app's Supabase project are accepted;
+  pasted URLs are never opened/followed. Signup links, other projects, duplicate
+  tokens and browser landing URLs are rejected. The token hash is exchanged
+  with Supabase; account email must match. Passwords/links are not logged or
+  stored. The recovery session stays in memory until password update succeeds,
+  then normal encrypted sign-in storage is used. Closing/backgrounding the
+  screen may require a fresh email; used/expired/scanner-consumed links fail.
+- Recovery verification and password updates must be tested on a real account
+  and device. Pure parser/validation unit tests do not certify email delivery,
+  provider settings or the complete remote recovery flow. No live recovery
+  email is sent automatically by CI or by publishing an update.
+- Account/Friends screens show their installed version. Missing Friends/media
+  schema now explains that the **complete migration** must run before the
+  founder assignment. Releases include **friends-media-upgrade.sql**, identical
+  to the v0.17 migration. If already successfully installed, do not rerun it.
+  The APK, CI and this revision do not modify the hosted database.
+- Install over RallyRun Next through the debug updater; never uninstall/clear
+  storage. Main and existing regular releases are unchanged.
+
 ## Version 0.17 debug — Friends, founder invite alias and private media
 
 - **Friends** is now a top-level map button beside Profile and Settings, on a

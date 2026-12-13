@@ -1,8 +1,26 @@
-# v0.17 Friends/media upgrade (existing v0.15 backend)
+# Password recovery (v0.18 APK)
+
+**Profile → Ring setup → Forgot password?**, also available on the sign-in page.
+Request one email. In the email, long-press **Reset password → Copy link** without
+opening it. Return to RallyRun, paste/verify the original link, then choose and
+confirm a new password. The default localhost redirect is not used. Do not post
+the link/password in chat. Email quotas and default-sender recipient restrictions
+still apply; this revision changes no SMTP, domain, email or Auth settings.
+If the link was opened, expired or consumed by email scanning, request a fresh
+one after the quota permits. The full remote flow still needs a real-device test.
+
+# v0.17 Friends/media upgrade (also required by v0.18; existing v0.15 backend)
+
+**`function ring_private.assign_founder(uuid) does not exist` means the upgrade
+has not completed in this project.** The short founder query cannot install it.
+Run the complete migration below first. If it fails, stop and read its FIRST
+error: the transaction rolls back, including the helper function. No password
+reset, sign-out or APK reinstall can install a missing SQL function.
 
 1. Keep the existing migration/data. **Do not rerun v0.15 or reset the database.**
 2. In the Supabase SQL Editor, run all of
-   `migrations/202612130002_friends_media.sql` once. It adds the reserved alias,
+   `migrations/202612130002_friends_media.sql` once (also provided as
+   `friends-media-upgrade.sql` on v0.18+ debug releases). It adds the reserved alias,
    an admin-only assignment helper, `ring_media`, a private 6 MiB bucket, RLS and
    an eight-slot attachment cap. It refuses to adopt a pre-existing bucket or
    existing Storage object policies: if that guard fails, stop and review the
@@ -20,7 +38,7 @@
    identity. The helper verifies the match and refuses to take `1` from someone
    else; the original code remains unchanged. No app user can call the helper
    or directly edit aliases. Do not paste passwords or email confirmation URLs.
-4. Install v0.17 over Next. Refresh **Profile → Ring setup** to see the alias.
+4. Install v0.18 (or newer) over Next. Refresh **Profile → Ring setup** to see the alias.
    **Friends → Invite a friend** accepts `1` and standard UUID codes. v0.16 and
    older APKs still only accept the original UUID; they need an update for `1`.
 5. Under **Friends → My shared items**, publish a text item, then attach one of

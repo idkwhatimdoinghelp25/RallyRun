@@ -46,6 +46,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         root.addView(LinearLayout(host).apply { gravity=Gravity.CENTER_VERTICAL
             addView(text(title),LinearLayout.LayoutParams(0,-2,1f));addView(button("Close") { dismiss() })
         })
+        root.addView(text("RallyRun Next · v${host.packageManager.getPackageInfo(host.packageName,0).versionName}",true))
         status=text("",true);root.addView(status)
         body=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL }
         root.addView(ScrollView(host).apply { addView(body) },LinearLayout.LayoutParams(-1,0,1f))
@@ -84,6 +85,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
     }
     override fun onCreate(saved: Bundle?) { super.onCreate(saved);if (client.signedIn()) { page(if(setupOnly) "Ring setup" else "Friends");reload() } else auth() }
     private fun auth() {
+        client.clearRecovery()
         page("My Ring · account")
         body.addView(text("Optional accounts. RallyRun still works locally without one."))
         body.addView(text("Email and sign-in traffic go to this app's Supabase project in Singapore. No Garage, Trips, photos or location are uploaded by signing in. Never reuse your database password.",true))
@@ -99,7 +101,52 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
             val e=email.text.toString();val p=password.text.toString();password.text.clear()
             work("Signing in…",{ client.signIn(e,p) }) { reload() }
         })
-        body.addView(text("Friends sharing is optional. Local files stay local unless you explicitly publish text or select a photo/MP4 attachment. Account recovery and account deletion are not in this preview.",true))
+        body.addView(button("Forgot password? · reset by email") {
+            password.text.clear();resetPassword(email.text.toString())
+        })
+        body.addView(text("Friends sharing is optional. Local files stay local unless you explicitly publish text or select a photo/MP4 attachment. Account deletion is not in this preview.",true))
+    }
+    private fun resetPassword(initialEmail: String) {
+        client.clearRecovery()
+        page("Reset password")
+        body.addView(text("1. Enter your account email and request ONE reset email.\n2. In the email, long-press the Reset password link and Copy link.\n3. Return here and paste the ORIGINAL link below, then verify it.",true))
+        body.addView(text("Do not open the link first: the current email redirect may open a localhost error page and consume the one-use link. Never send your reset link to another person or paste it in chat. Email sending limits still apply; this does not change your email settings.",true))
+        val email=field("Account email",254).apply {
+            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setText(initialEmail)
+        }
+        val send=button("Send password reset email") {
+            val address=email.text.toString()
+            confirm("Send reset email?","Uses the project's limited email allowance. Request only once, then check inbox and spam. Sending a reset email does not sign you out or change your password.","Send email") {
+                work("Requesting reset email…",{ client.requestPasswordReset(address) }) {
+                    status.text="If this address can receive account recovery, a reset email has been sent. Check inbox/spam, then copy its ORIGINAL reset link below. Delivery is not guaranteed."
+                }
+            }
+        }
+        body.addView(send)
+        val link=field("Paste original email reset link here",4096,true)
+        body.addView(button("Verify pasted reset link") {
+            val address=email.text.toString();val copied=link.text.toString();link.text.clear()
+            work("Verifying recovery link…",{ client.verifyRecoveryLink(copied,address) }) { verified ->
+                page("Choose new password")
+                body.addView(text("Recovery verified for $verified. Saving will change this account's password and sign this phone into it. Local Garage/Trips are unchanged.",true))
+                val password=field("New password · 8–256 characters",256,true)
+                val again=field("Repeat new password",256,true)
+                body.addView(button("Save new password & sign in") {
+                    val p=password.text.toString();val c=again.text.toString()
+                    password.text.clear();again.text.clear()
+                    work("Updating password…",{ client.finishPasswordReset(p,c) }) {
+                        page("Password updated")
+                        body.addView(text("Your password was changed and sign-in was saved securely. Your existing account, invite code and local items remain."))
+                        body.addView(button(if(setupOnly) "Continue to Ring setup" else "Continue to Friends") { reload() })
+                    }
+                })
+                body.addView(button("Cancel · return to sign in") {
+                    password.text.clear();again.text.clear();auth()
+                })
+            }
+        })
+        body.addView(button("Back to sign in") { link.text.clear();auth() })
     }
     private data class Snapshot(val me: String,val accounts: JSONArray,val profiles: JSONArray,val connections: JSONArray,val posts: JSONArray,val media: JSONArray,val mediaReady: Boolean)
     private fun reload() {
@@ -124,6 +171,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         body.addView(text("Set up your optional account here. Open Friends beside Profile on the map to view friends and share items.",true))
         body.addView(button("Refresh") { reload() })
         body.addView(button("Sign in again / use another account") { auth() })
+        body.addView(button("Forgot password? · reset by email") { resetPassword("") })
         body.addView(button("Sign out · keep local data") {
             work("Signing out…",{ client.signOut() }) { auth() }
         })
@@ -135,6 +183,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         })
         val account=items(s.accounts).firstOrNull()
         if (account==null) { body.addView(text("Save a nickname first to create your private invite code. Your local profile is not copied."));return }
+        if(!account.has("invite_alias")) body.addView(text("Friends/media database upgrade is not installed. The owner must run the COMPLETE new migration before assigning code 1; the assignment command alone cannot install it.",true))
         val code=RingInvites.display(account.getString("invite_code"),account.optString("invite_alias"))
         body.addView(text("Your invite code\n$code"))
         body.addView(button("Copy invite code") {
@@ -166,7 +215,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         body.addView(button("Invite a friend…") { invite(s) })
         body.addView(button("My shared items · publish / manage") { selectedOwner=s.me;show(s) })
         if(s.accounts.length()==0) body.addView(text("First open Profile → Ring setup, sign in and save your nickname.",true))
-        if(!s.mediaReady) body.addView(text("Media needs the new Supabase friends/media migration. Existing text sharing still works.",true))
+        if(!s.mediaReady) body.addView(text("Database upgrade required: run the COMPLETE Friends/media migration in Supabase first, THEN assign founder code 1. The short assignment query does not install the upgrade. Existing text sharing still works.",true))
         val names=items(s.profiles).associate { it.getString("user_id") to it.getString("display_name") }
         body.addView(text("Your friends & requests"))
         val connections=items(s.connections).filter { it.getString("status")!="removed" }

@@ -23,6 +23,9 @@ class RingClient(context: Context) {
         private val lock=Any()
     }
     private val prefs=context.applicationContext.getSharedPreferences("rallyrun_ring_auth",Context.MODE_PRIVATE)
+    // Recovery credentials remain in this dialog's memory until password update succeeds.
+    private var recovery: JSONObject?=null
+    private var recoveryVerifiedAt=0L
     private fun key(): SecretKey {
         val ks=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS,null) as? SecretKey)?.let { return it }
@@ -64,7 +67,7 @@ class RingClient(context: Context) {
             val raw=String(bytes,Charsets.UTF_8)
             if (code !in 200..299) {
                 val detail=runCatching { JSONObject(raw) }.getOrNull()
-                if (detail?.optString("code") in listOf("PGRST205","PGRST202","42P01")) error("My Ring database setup is not installed yet. Run the supplied Supabase migration and permission tests first.")
+                if (detail?.optString("code") in listOf("PGRST205","PGRST202","42P01")) error("Ring database upgrade is missing. The owner must run the complete Friends/media SQL migration first, not just the founder assignment. Do not rerun the old setup or live fixture tests.")
                 if (path.startsWith("/auth/") && code==429 && raw.contains("email",true)) error("This project's email-sending limit is reached. Wait before retrying; another phone or emulator will not reset it. Already confirmed? Use Sign in.")
                 error((detail?.optString("msg")?.takeIf { it.isNotBlank() } ?: detail?.optString("message")?.takeIf { it.isNotBlank() }
                     ?: detail?.optString("error_description")?.takeIf { it.isNotBlank() } ?: "Request failed (HTTP $code). Please retry.").take(240))
@@ -87,6 +90,37 @@ class RingClient(context: Context) {
     }
     fun signIn(email: String,password: String)=synchronized(lock) {
         save(JSONObject(request("/auth/v1/token?grant_type=password","POST",JSONObject().put("email",email.trim()).put("password",password))))
+    }
+    fun clearRecovery()=synchronized(lock) { recovery=null;recoveryVerifiedAt=0L }
+    fun requestPasswordReset(email: String)=synchronized(lock) {
+        require(RingRecovery.validEmail(email)) { "Enter your account email address first." }
+        clearRecovery()
+        request("/auth/v1/recover","POST",JSONObject().put("email",email.trim()));Unit
+    }
+    fun verifyRecoveryLink(link: String,email: String): String=synchronized(lock) {
+        clearRecovery()
+        require(RingRecovery.validEmail(email)) { "Enter the email address you requested recovery for." }
+        val hash=RingRecovery.tokenHash(link) ?: error("Copy the ORIGINAL reset link from the email (long-press → Copy link), not the browser's localhost address. Only this app's Supabase recovery links are accepted.")
+        val data=JSONObject(request("/auth/v1/verify","POST",JSONObject().put("token_hash",hash).put("type","recovery")))
+        val verifiedEmail=data.getJSONObject("user").getString("email")
+        require(verifiedEmail.equals(email.trim(),true)) { "That reset link belongs to a different email address. Request a fresh link for your account." }
+        require(data.getString("access_token").isNotBlank() && data.getString("refresh_token").isNotBlank()) { "Recovery verification did not return a session. Request a fresh link." }
+        recovery=data;recoveryVerifiedAt=System.currentTimeMillis()/1000
+        verifiedEmail
+    }
+    fun finishPasswordReset(password: String,confirmation: String)=synchronized(lock) {
+        require(RingRecovery.validPassword(password,confirmation)) { "Use matching passwords of 8–256 characters." }
+        val data=recovery ?: error("Verify the reset link first.")
+        val elapsed=System.currentTimeMillis()/1000-recoveryVerifiedAt
+        val remaining=data.getLong("expires_in")-elapsed
+        check(remaining>30) { "Recovery session expired. Request a new email and verify its link." }
+        val user=JSONObject(request("/auth/v1/user","PUT",JSONObject().put("password",password),data.getString("access_token")))
+        // Do not overwrite an existing sign-in until the server accepts the new password.
+        data.put("user",user).put("expires_in",remaining)
+        try { save(data) } catch (_: Exception) {
+            error("Password changed, but sign-in could not be saved securely. Return to Sign in and use your NEW password. Local items are unchanged.")
+        } finally { clearRecovery() }
+        Unit
     }
     fun signOut()=synchronized(lock) {
         val s=session();request("/auth/v1/logout?scope=local","POST",JSONObject(),s.getString("access_token"))

@@ -66,6 +66,7 @@ def main():
         'update.json':((json.dumps(manifest,indent=2)+'\n').encode(),'application/json'),
         'SHA256SUMS.txt':((manifest['apk_sha256']+'  '+apk_name+'\n').encode(),'text/plain'),
         'build-compatibility.txt':((apk.parent/'build-compatibility.txt').read_bytes(),'text/plain'),
+        'friends-media-upgrade.sql':(Path('supabase/migrations/202612130002_friends_media.sql').read_bytes(),'text/plain'),
     }
     # Publishing happens after test/signature/compatibility and artifact steps succeed.
     release = next((r for r in api('GET','/releases?per_page=100') if r['tag_name']==tag),None)
@@ -83,6 +84,19 @@ do not uninstall or clear app storage. Older Preview installs remain separate.
 Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
+
+Password recovery: Profile → Ring setup → Forgot password (also on sign-in).
+Request one email, long-press/copy its ORIGINAL reset link without opening it,
+paste/verify it in RallyRun, then choose and confirm a new password. This avoids
+the currently configured localhost redirect without changing email settings.
+Built-in email limits still apply. Never post a recovery link or password in chat.
+The entire password-reset email/delivery flow still needs a real-device check.
+
+DATABASE UPGRADE: download friends-media-upgrade.sql from this release. Run ALL
+of it once in Supabase SQL Editor, BEFORE calling ring_private.assign_founder.
+The assignment query alone does not create that function. Do not rerun the old
+setup, reset your database or run disposable CI fixture tests on the live project.
+If the upgrade reports an error, stop and inspect it; the migration rolls back.
 
 See README and supabase/README.md at commit `{sha}` for features and limitations.
 Friends now has a top-level button and per-friend shared-item views. Account setup
