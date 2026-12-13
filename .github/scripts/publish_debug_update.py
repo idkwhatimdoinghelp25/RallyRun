@@ -85,6 +85,21 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Destination keyboard fix: the bottom action card now hides while the keyboard
+is visible instead of rising over the destination field. It returns when the
+keyboard closes, including Back-to-dismiss. Search text is preserved. Android
+11+ uses native IME visibility; older versions use the visible window frame.
+System-bar padding remains separate on modern Android; map overlay padding
+updates when the panel hides/returns. Replay panel visibility is respected.
+Typing/closing/submitting, large fonts and landscape still need device checks.
+
+Walking works as foreground GPS stats through Just drive, with no minimum
+driving speed. It is NOT a screen-off/pocket fitness tracker: locking the phone
+or switching apps pauses recording and excludes that time/distance. Foreground
+stops count toward elapsed time. Drift filtering/poor GPS/short turns can
+undercount distance. Route planning remains car-only. Recording logic unchanged;
+idealized walking regression tests are not real-device accuracy certification.
+
 Trips AND Garage now have confirmed deletion: open a saved trip/car, scroll to
 Delete trip / Delete car. Cancel keeps everything; Delete from phone removes
 only this local entry; Stop sharing & delete first verifies sharing stopped

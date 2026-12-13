@@ -1,5 +1,25 @@
 # RallyRun — Android prototype
 
+## Version 0.23 debug — destination typing stays visible
+
+- The map's bottom action card is removed from layout while the keyboard is
+  visible, so it cannot rise over the destination field on resized screens.
+  It returns on keyboard dismissal, including Android Back while focus remains.
+  Actual IME visibility is used on Android 11+; older Android uses the visible
+  window frame. Search text is not cleared by keyboard visibility changes.
+- Modern system-bar padding is kept separate from IME insets. Map overlay
+  padding updates when the action card hides/returns or the root resizes;
+  replay's intentionally hidden panel state remains respected.
+- Walking: Just drive has no minimum driving speed. GPS distance and foreground
+  elapsed time can record walks, but this is not a background/pocket fitness
+  tracker. Locking/backgrounding pauses recording and excludes that interval.
+  Stops count in foreground time. GPS gaps, poor accuracy, short turns and the
+  drift filter can undercount walking distance. Routing is still car-only.
+  Added idealized walking simulations; these do not certify field accuracy.
+- No recording algorithm, local data, schema, main or email-setting changes.
+  Keyboard open/close, search submit, orientation, music-row and large-font
+  layouts still need device checks, including the reported handset.
+
 ## Version 0.22 debug — a way out for Trips and Garage
 
 - Stopping sharing removes a trip or car from your own shared collection and

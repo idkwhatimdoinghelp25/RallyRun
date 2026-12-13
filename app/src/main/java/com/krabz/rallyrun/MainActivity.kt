@@ -281,12 +281,20 @@ class MainActivity : Activity(), LocationListener {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window.statusBarColor = ink
         window.navigationBarColor = ink
+        var explicitKeyboardVisible: Boolean?=null
+        var applyKeyboardVisibility: ((Boolean) -> Unit)?=null
+        var refitKeyboardOverlays: (() -> Unit)?=null
         val root = FrameLayout(this).apply {
             setBackgroundColor(ink)
             isFocusableInTouchMode = true
             // Avoid Android 15 enforced edge-to-edge obscuring controls.
             setOnApplyWindowInsetsListener { view, insets ->
-                view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                if(android.os.Build.VERSION.SDK_INT>=30) {
+                    val bars=insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                    view.setPadding(bars.left,bars.top,bars.right,bars.bottom)
+                    explicitKeyboardVisible=insets.isVisible(android.view.WindowInsets.Type.ime())
+                    applyKeyboardVisibility?.invoke(explicitKeyboardVisible==true)
+                } else view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
                     insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
                 insets
             }
@@ -461,6 +469,22 @@ class MainActivity : Activity(), LocationListener {
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             setMargins(dp(14), 0, dp(14), dp(12))
         })
+        // Resizing alone lifts the tall bottom card over the search field. Remove that
+        // card while the IME is visible, including Back-to-dismiss (focus may remain).
+        applyKeyboardVisibility={ visible ->
+            val desired=if(visible) View.GONE else if(replaying) View.INVISIBLE else View.VISIBLE
+            if(bottom.visibility!=desired) {
+                bottom.visibility=desired
+                root.post { refitKeyboardOverlays?.invoke() }
+            }
+        }
+        val visibleWindow=android.graphics.Rect()
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            root.getWindowVisibleDisplayFrame(visibleWindow)
+            val fullHeight=maxOf(root.rootView.height,resources.displayMetrics.heightPixels)
+            applyKeyboardVisibility?.invoke(MapKeyboardLayout.keyboardVisible(
+                explicitKeyboardVisible,fullHeight,visibleWindow.bottom,dp(100)))
+        }
         setContentView(root)
         root.requestFocus()
         applyAppearance()
@@ -471,13 +495,16 @@ class MainActivity : Activity(), LocationListener {
             ready.uiSettings.isAttributionEnabled = true
             ready.uiSettings.isLogoEnabled = true
             fun fitOverlays() {
-                ready.setPadding(dp(18), top.height + dp(28), dp(18), bottom.height + dp(28))
-                ready.uiSettings.setAttributionMargins(dp(92), 0, 0, bottom.height + dp(28))
-                ready.uiSettings.setLogoMargins(dp(16), 0, 0, bottom.height + dp(28))
+                val bottomHeight=if(bottom.visibility==View.GONE) 0 else bottom.height
+                ready.setPadding(dp(18), top.height + dp(28), dp(18), bottomHeight + dp(28))
+                ready.uiSettings.setAttributionMargins(dp(92), 0, 0, bottomHeight + dp(28))
+                ready.uiSettings.setLogoMargins(dp(16), 0, 0, bottomHeight + dp(28))
                 ready.uiSettings.setCompassMargins(0, top.height + dp(28), dp(18), 0)
             }
             bottom.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitOverlays() }
             top.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitOverlays() }
+            root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitOverlays() }
+            refitKeyboardOverlays={ fitOverlays() }
             root.post { fitOverlays() }
             loadMapStyle(true)
             ready.addOnMapLongClickListener { point ->
