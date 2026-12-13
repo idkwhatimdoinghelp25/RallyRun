@@ -1,0 +1,50 @@
+name: My Ring permission tests
+on:
+  push:
+    branches: [aria/map-first]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  permissions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_ci_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: local_ci_test_only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create isolated Supabase-compatible auth fixture
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create schema auth;
+          create table auth.users(id uuid primary key, email text);
+          create function auth.uid() returns uuid language sql stable as $$
+            select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid;
+          $$;
+          grant usage on schema auth to anon,authenticated;
+          SQL
+      - name: Install migration and assert access controls
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612130001_my_ring.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/my_ring_rls.sql
+      - name: Verify tests left no fixture accounts
+        run: |
+          test "$(psql -Atc 'select count(*) from auth.users')" = "0"

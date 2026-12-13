@@ -1,7 +1,53 @@
 # RallyRun — Android prototype
 
+## Version 0.16 debug — startup update checks
+
+The map checks this public repository's **published debug releases**, in the
+background on startup (15-minute cache/throttle). A newer matching package,
+current signing certificate and supported Android version produces a non-modal
+banner, hidden during recorded/pending trips. It never forces an install or
+blocks offline use. Settings includes a force-check button and automatic-check
+switch. GitHub sees update-request network metadata, never account tokens,
+profiles, Garage, Trips or GPS. The first install of v0.16 still needs a manual
+download; older versions cannot check retroactively.
+
+Only `debug-vX.Y.Z` prereleases with complete `update.json` and APK assets count.
+CI publishes them only after tests/signature/upgrade checks and artifact upload
+succeed. It refuses to overwrite an existing release and never promotes main.
+Future debug revisions must bump both versionCode and versionName. The client
+scans up to 40 recent releases / four complete debug candidates. Failed checks
+are silent automatically; Settings can retry. Android remains responsible for
+actual APK signature/package/installation checks. The app displays the expected
+SHA-256 but does **not** download/hash an APK or silently install it.
+
+Choose **Later** or **Skip this version**; a future higher version is still
+eligible. Downloads use only this repository's exact GitHub APK URL. The updater
+uses no GitHub credential and cannot access private builds. The same Next app ID,
+signing identity and local stores are retained; CI now also checks upgrade
+compatibility against v0.15/debug23. Do not uninstall or clear storage to update.
+
+Email confirmation still redirects to the Supabase project's configured Site URL.
+If that is localhost, confirmation can succeed before the browser shows a failed
+redirect. Return to the app and sign in. Do not share the full redirect URL: it can
+contain auth tokens. A hosted confirmation landing page/deep link is not added by
+this revision, and no Supabase settings/migrations are changed.
+
+## Version 0.15 debug — My Ring text-sharing preview
+
+Debug branch only; `main` and its release are unchanged. Optional email accounts,
+private invite-code requests, mutual acceptance, remove/block and explicit
+preview-before-publish text snapshots. Existing local stores, package ID and
+signing identity are unchanged. No automatic sync and no photo/video uploads.
+Dedicated VIN/registration fields, GPS tracks, speed and media URIs are excluded.
+Each accepted direct connection can read all currently shared items; there is
+no transitive access. This is not a public-release-ready social feature.
+
+**Backend setup is required:** see [supabase/README.md](supabase/README.md) for the
+additive SQL migration, permission tests, known limitations and parked phone
+checks. The APK never applies database migrations or includes administrator keys.
+
 Map-first driving companion. Source namespace `com.krabz.rallyrun`, Android 6/API 23+.
-Version 0.13 debug installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
+Version 0.14 debug installs as **RallyRun Next**, app ID `com.krabz.rallyrun.next`,
 alongside RallyRun Preview/debug5 without removing it or its data. This separate
 install is an explicit signing migration: CI proved the persistent repository key
 does not match debug4/debug5. Their private signing identities are not available
@@ -26,6 +72,63 @@ because an update fails: preserve its notes/settings and check compatibility fir
 Subsequent Next builds must retain the `.next` application ID and repository key.
 CI also compares against debug7–13, the main v0.10.0 build (debug14), and debug15 and refuses to publish a known-incompatible Next
 update. Version 0.12 is intended to update those versions, preserving preferences and music folders.
+
+## Version 0.14 debug: Just drive, live planned-route cues and GPS speed bubble
+- Debug only; main/published v0.13.0 stays unchanged until approved. No iOS work.
+- **Just drive** is available without a destination or route preview. The same
+  recorder measures real foreground GPS distance, duration, average/confirmed
+  peak speed and offers the existing car prompt and Save to Trips flow. A route
+  displayed on the map does not enable callouts for a Just drive session.
+- **Start planned trip** uses the planned geometry and router maneuvers plus
+  approximate map bends for experimental live GPS-matched cues. Requires fresh
+  satellite fixes (up to 2s old for speech, accuracy <=25m), successive forward fixes,
+  usable reported GPS speed and unambiguous route projection. Off-route,
+  ambiguity, wrong direction, jumps, GPS gaps or stale location mute speech.
+  Cues too late to announce are dropped; no backlog, no automatic rerouting,
+  no speed-limit guidance, 1–6 corner grades, hazards or road survey. Pause
+  messages and visual cues are shown above the map. Respect signs/conditions.
+- Calls are once per cue, with distance in metres/feet. Navigation audio uses
+  transient ducking focus and stops on backgrounding/end/GPS suspension. Audio
+  unavailable/busy is reported rather than claiming a cue was spoken. Routes
+  over 25,000 vertices or 1,000km don't enable this matcher; stats still work.
+- App background/lock pauses stats AND speech. In-process resume reacquires
+  GPS/direction; long gaps or large progress discontinuities can require safely
+  ending/replanning. The route is intentionally not persisted. After process
+  death/recreation, a recovery stats summary can continue but live callouts
+  cannot: end/replan while parked. Changing a planned destination/start or
+  replanning is blocked during a planned session. No saved GPS point track.
+- **Co-driver personality, accent & voice:** four first-pass script profiles
+  (Stage professional, Road-trip mate, Calm guide, Minimal), installed-language/
+  accent filtering, actual voice audition and existing rate/pitch controls.
+  These change phrasing, not the underlying synthesizer. No new recordings or
+  generated character packs, and no claim that pitch creates male/female voices.
+  Android doesn't reliably expose gender; audition the engine's actual speakers.
+  Available accents/speakers require installed engine support. Online voices
+  may send cue text to that provider. Same profiles apply to replay and driving.
+- **GPS speed bubble:** during trips by default, or off/always on map; left/right,
+  three sizes, circle/soft square, three fonts, theme-following or custom opaque
+  background/text/border hex colours. Uses the app's km/h/mph preference. Missing,
+  stale (over 5s), inaccurate or unreliable GPS speed shows a dash, not a false zero.
+  In-app only, hidden in replay, no overlay permission. It's an estimate, NOT
+  a speed limit, compliance indicator or calibrated vehicle speedometer.
+- GPS stats storage/signing/package are unchanged. Incremented versionCode 14;
+  CI directly compares against main v0.13.0. New logic tests are deterministic;
+  no on-road, device, lifecycle or accessibility certification is claimed.
+
+### Parked/passenger-led phone checks before promoting
+1. Fresh open: Just drive without selecting a destination; permission/GPS
+   denial paths; end, choose car, save and reopen Trips. Confirm existing trips.
+2. Choose a short familiar route while parked; start planned trip. Passenger
+   checks the bubble, cue timing and displayed pause reasons. Do not operate
+   controls while driving. Compare against signs, not assumed pace-note grades.
+3. Off-route/poor GPS: speech must stop; no false rerouting. Background/lock:
+   recording and speech pause, stale speed never remains frozen as live.
+4. Replay never adds real stats or appears as live speed; Just drive stays silent
+   even with a planned route still displayed. Ended trips never continue talking.
+5. Audition installed speakers/accents and four scripts while parked; verify
+   music duck/recovery, audio off, custom bubble styles and both speed units.
+6. Process recreation/permissions revoked mid-session: no stale route speech;
+   recovery summary preserved, replan instruction shown. Verify update over v0.13.
 
 ## Version 0.13 debug: explicit hex formats and non-wave textures
 - Debug branch only (`aria/map-first`); main and its v0.12.0 release stay unchanged.

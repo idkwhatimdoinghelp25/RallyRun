@@ -1,0 +1,118 @@
+package com.krabz.rallyrun
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Only a publishable key ships in the APK. Passwords are never persisted. */
+class RingClient(context: Context) {
+    companion object {
+        private const val BASE="https://bhbbxauphhvgimbwclga.supabase.co"
+        private const val KEY="sb_publishable_ozW02u2T60VJBF2NyGbZSg_AK_C4ADU"
+        private const val ALIAS="rallyrun_ring_session_v1"
+        private val lock=Any()
+    }
+    private val prefs=context.applicationContext.getSharedPreferences("rallyrun_ring_auth",Context.MODE_PRIVATE)
+    private fun key(): SecretKey {
+        val ks=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS,null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+    private fun stored(): JSONObject? {
+        val raw=prefs.getString("encrypted_session",null) ?: return null
+        try {
+            val parts=raw.split(":");require(parts.size==2)
+            val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)))
+            return JSONObject(String(cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),Charsets.UTF_8))
+        } catch (_: Exception) { error("Saved sign-in could not be opened. Sign in again; your local data is untouched.") }
+    }
+    private fun save(data: JSONObject) {
+        val clean=JSONObject().put("access_token",data.getString("access_token"))
+            .put("refresh_token",data.getString("refresh_token")).put("user_id",data.getJSONObject("user").getString("id"))
+            .put("expires_at",System.currentTimeMillis()/1000+data.getLong("expires_in"))
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key())
+        val encrypted=cipher.doFinal(clean.toString().toByteArray(Charsets.UTF_8))
+        check(prefs.edit().putString("encrypted_session",Base64.encodeToString(cipher.iv,Base64.NO_WRAP)+":"+Base64.encodeToString(encrypted,Base64.NO_WRAP)).commit()) { "Could not save sign-in securely. Please retry." }
+    }
+    private fun request(path: String, method: String="GET", body: JSONObject?=null, token: String?=null, prefer: String?=null): String {
+        val c=URL(BASE+path).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout=15000;c.readTimeout=20000;c.instanceFollowRedirects=false;c.requestMethod=method
+            c.setRequestProperty("apikey",KEY);c.setRequestProperty("Content-Type","application/json")
+            token?.let { c.setRequestProperty("Authorization","Bearer $it") }
+            prefer?.let { c.setRequestProperty("Prefer",it) }
+            if (body!=null) { c.doOutput=true;c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) } }
+            val code=c.responseCode
+            val bytes=(if (code in 200..299) c.inputStream else c.errorStream)?.use { stream ->
+                val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(4096)
+                while (true) { val n=stream.read(buffer);if (n<0) break;check(out.size()+n<=1_048_576) { "Response too large; try fewer shared items." };out.write(buffer,0,n) };out.toByteArray()
+            } ?: byteArrayOf()
+            val raw=String(bytes,Charsets.UTF_8)
+            if (code !in 200..299) {
+                val detail=runCatching { JSONObject(raw) }.getOrNull()
+                if (detail?.optString("code") in listOf("PGRST205","PGRST202","42P01")) error("My Ring database setup is not installed yet. Run the supplied Supabase migration and permission tests first.")
+                error((detail?.optString("msg")?.takeIf { it.isNotBlank() } ?: detail?.optString("message")?.takeIf { it.isNotBlank() }
+                    ?: detail?.optString("error_description")?.takeIf { it.isNotBlank() } ?: "Request failed (HTTP $code). Please retry.").take(240))
+            }
+            return raw
+        } finally { c.disconnect() }
+    }
+    private fun session(): JSONObject {
+        var s=stored() ?: error("Sign in first.")
+        if (s.getLong("expires_at")<=System.currentTimeMillis()/1000+60) {
+            save(JSONObject(request("/auth/v1/token?grant_type=refresh_token","POST",JSONObject().put("refresh_token",s.getString("refresh_token")))))
+            s=stored()!!
+        }
+        return s
+    }
+    fun signedIn(): Boolean=synchronized(lock) { prefs.contains("encrypted_session") }
+    fun signUp(email: String,password: String)=synchronized(lock) {
+        require(email.isNotBlank() && password.length>=8) { "Enter your email and a password of at least 8 characters." }
+        request("/auth/v1/signup","POST",JSONObject().put("email",email.trim()).put("password",password));Unit
+    }
+    fun signIn(email: String,password: String)=synchronized(lock) {
+        save(JSONObject(request("/auth/v1/token?grant_type=password","POST",JSONObject().put("email",email.trim()).put("password",password))))
+    }
+    fun signOut()=synchronized(lock) {
+        val s=session();request("/auth/v1/logout?scope=local","POST",JSONObject(),s.getString("access_token"))
+        check(prefs.edit().remove("encrypted_session").commit()) { "Could not clear the saved session. Please retry." }
+    }
+    fun rpc(name: String,data: JSONObject)=synchronized(lock) {
+        val s=session();request("/rest/v1/rpc/$name","POST",data,s.getString("access_token"));Unit
+    }
+    fun rows(table: String,query: String=""): JSONArray=synchronized(lock) {
+        require(table in listOf("ring_accounts","ring_profiles","ring_connections","ring_posts"))
+        val s=session();JSONArray(request("/rest/v1/$table?select=*&$query",token=s.getString("access_token")))
+    }
+    fun me(): String=synchronized(lock) { session().getString("user_id") }
+    fun publish(p: RingPublication)=synchronized(lock) {
+        val s=session()
+        val result=request("/rest/v1/ring_posts?on_conflict=owner_id,kind,source_id","POST",JSONObject()
+            .put("owner_id",s.getString("user_id")).put("kind",p.kind).put("source_id",p.sourceId)
+            .put("title",p.title).put("body",p.body).put("is_shared",true),s.getString("access_token"),"resolution=merge-duplicates,return=representation")
+        val id=JSONArray(result).getJSONObject(0).getString("id");java.util.UUID.fromString(id)
+        val confirmed=JSONArray(request("/rest/v1/ring_posts?select=*&id=eq.$id",token=s.getString("access_token"))).getJSONObject(0)
+        check(confirmed.getString("title")==p.title && confirmed.getString("body")==p.body && confirmed.getBoolean("is_shared")) { "Could not verify publication. Refresh before retrying." }
+    }
+    fun hide(id: String)=synchronized(lock) {
+        val s=session();java.util.UUID.fromString(id)
+        val result=request("/rest/v1/ring_posts?id=eq.$id&owner_id=eq.${s.getString("user_id")}","PATCH",JSONObject().put("is_shared",false),s.getString("access_token"),"return=representation")
+        check(JSONArray(result).length()==1) { "Shared item was not changed. Refresh and try again." }
+        val confirmed=JSONArray(request("/rest/v1/ring_posts?select=is_shared&id=eq.$id",token=s.getString("access_token")))
+        check(confirmed.length()==1 && !confirmed.getJSONObject(0).getBoolean("is_shared")) { "Could not verify sharing stopped. Refresh before retrying." }
+    }
+}

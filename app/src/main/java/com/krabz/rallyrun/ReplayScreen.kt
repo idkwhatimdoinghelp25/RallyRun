@@ -170,7 +170,8 @@ class ReplayScreen(
         progress.progress = if (path.length <= 0) 0 else (1000 * metres / path.length).toInt()
         val nextIndex = cues.indexOfFirst { it.distance > metres }
         val next = cues.getOrNull(nextIndex)
-        val phrase = next?.let { CueLanguage.phrase(it, prefs.getString("cue_style", "rally") == "rally", cues.getOrNull(nextIndex+1)) }
+        val phrase = next?.let { CoDriver.phrase(it,prefs.getString("co_driver_personality","professional") ?: "professional",
+            prefs.getString("cue_style", "rally") == "rally", cues.getOrNull(nextIndex+1)) }
         val imperial = prefs.getBoolean("imperial", false)
         fun distance(value: Double) = if (imperial)
             String.format(Locale.getDefault(), "%.1f mi", value / 1609.344)

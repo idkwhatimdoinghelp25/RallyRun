@@ -15,7 +15,8 @@ class SettingsScreen(
     private val onChanged: () -> Unit,
     private val onManualStart: () -> Unit,
     private val onGpsStart: () -> Unit,
-    private val onRoadAlerts: () -> Unit
+    private val onRoadAlerts: () -> Unit,
+    private val onUpdates: () -> Unit
 ) : Dialog(host, android.R.style.Theme_Material_NoActionBar) {
     private val prefs = host.getSharedPreferences("rallyrun", Activity.MODE_PRIVATE)
     private val look get() = Appearance(host)
@@ -184,6 +185,7 @@ class SettingsScreen(
             action(title, "Colour board · RGB sliders · exact hex code") {
                 detailDialog = ColourEditor(host, title, current) { value ->
                     val editor = prefs.edit().putString(key, value)
+                    if (key.startsWith("speed_")) editor.putString("speed_palette","custom")
                     if (key == "primary" || key == "secondary") {
                         if (prefs.getString("skin", "solid") == "solid") editor.putString("skin", "two")
                     }
@@ -199,6 +201,17 @@ class SettingsScreen(
         section("Route colour", "Make the route stand out your way.")
         swatches("route_colour", "#784dff")
         custom("Custom route / hex", "route_colour", look.route)
+        section("GPS speed bubble", "Live GPS estimate on the map—not a speed limit or a calibrated speedometer. Unavailable/stale speed shows —, not zero. Configure while parked.")
+        choices("speed_bubble","trips",listOf("Off" to "off","During trips" to "trips","Always on map" to "always"))
+        choices("speed_side","right",listOf("Left" to "left","Right" to "right"))
+        choices("speed_size","medium",listOf("Small" to "small","Medium" to "medium","Large" to "large"))
+        choices("speed_shape","round",listOf("Round" to "round","Soft square" to "square"))
+        choices("speed_font","sans-serif",listOf("Clean" to "sans-serif","Condensed" to "sans-serif-condensed","Mono" to "monospace"))
+        choices("speed_palette","theme",listOf("Follow app colours" to "theme","Custom colours" to "custom"))
+        fun bubbleColour(key: String,fallback: Int): Int=try { prefs.getString(key,null)?.let { Color.parseColor(it) } ?: fallback } catch (_: IllegalArgumentException) { fallback }
+        custom("Speed bubble background / hex","speed_background",bubbleColour("speed_background",look.surface))
+        custom("Speed bubble text / hex","speed_text",bubbleColour("speed_text",look.text))
+        custom("Speed bubble border / hex","speed_border",bubbleColour("speed_border",look.accent))
         section("Font", "Built-in fonts. No downloads or accounts.")
         choices("font", "sans-serif", listOf("Clean" to "sans-serif", "Condensed" to "sans-serif-condensed", "Mono" to "monospace"))
         section("Distance", "Used in route summaries and replay cues.")
@@ -228,7 +241,13 @@ class SettingsScreen(
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("replay_voice", checked).apply() }
         }
         content.addView(voice)
-        action("Co-driver voice", "Choose installed voices, preview, adjust speech rate and pitch.") {
+        section("Planned-trip callouts", "Experimental foreground GPS matching. Pauses off-route or on uncertain GPS. No automatic rerouting, grades, hazards or safe-speed advice. Just drive never has route callouts.")
+        content.addView(Switch(host).apply {
+            text="Speak live planned-trip cues";setTextColor(look.text);minHeight=dp(52)
+            isChecked=prefs.getBoolean("live_voice",true)
+            setOnCheckedChangeListener { _,checked -> prefs.edit().putBoolean("live_voice",checked).apply();onChanged() }
+        })
+        action("Co-driver personality, accent & voice", "Four script personalities; filter installed accents, audition speakers, set rate/pitch. Used by planned trips and replay.") {
             detailDialog = VoiceScreen(host).also { it.show() }
         }
         section("Callout language", "Rally-style wording: Easy left, into right bend. No invented 1–6 grades, hazards or speed advice.")
@@ -237,7 +256,15 @@ class SettingsScreen(
         action("Use my location", "Request permission or return to your GPS start.") { dismiss(); onGpsStart() }
         action("Set a manual start", "Use the centre of the map instead of GPS.") { dismiss(); onManualStart() }
         val version=host.packageManager.getPackageInfo(host.packageName,0).versionName
-        content.addView(text("RallyRun Next · $version\nNo accounts. No paid themes. No subscriptions.", 12f, true).apply {
+        section("App updates", "Checks this project's public GitHub debug releases at startup. Only published, newer package/signer-compatible builds are offered; CI artifacts and main releases are separate. GitHub sees your IP and request metadata, not your profile, trips or account tokens. No silent installs.")
+        val updatePrefs=host.getSharedPreferences("rallyrun_updates",Activity.MODE_PRIVATE)
+        content.addView(Switch(host).apply {
+            text="Check for updates automatically";setTextColor(look.text);minHeight=dp(52)
+            isChecked=updatePrefs.getBoolean("automatic",true)
+            setOnCheckedChangeListener { _,checked -> updatePrefs.edit().putBoolean("automatic",checked).apply() }
+        })
+        action("Check for updates now", "Current version: $version · configure/install updates while parked") { dismiss();onUpdates() }
+        content.addView(text("RallyRun Next · $version\nOptional My Ring accounts. No paid themes. No subscriptions.", 12f, true).apply {
             setPadding(0, dp(24), 0, dp(10))
         })
         scroll = ScrollView(host).apply { addView(content); isFillViewport = true }
