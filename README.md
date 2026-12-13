@@ -137,8 +137,12 @@
   cover separately. Unsupported/missing links, >8 unique files or >20,000
   characters of final structured body fail explicitly; no silent truncation or
   missing-photo success. Source photos <=32 MiB are sampled and re-encoded
-  without EXIF to <=6 MiB; original MP4 files remain <=6 MiB and may carry
-  location/audio/device metadata. Original photos/files/stores are unchanged.
+  without EXIF to <=6 MiB. MP4s now pass through MediaExtractor/MediaMuxer into
+  a fresh audio/video-only container without re-encoding: source container GPS,
+  device, descriptive and recording-date tags are not copied; output container
+  creation/modification timestamps and generated names are cleared. Rotation is
+  preserved. Extra data/subtitle tracks are omitted. Both source and prepared
+  MP4 must still fit 6 MiB. Originals/files/stores are unchanged.
 - **Friends → My shared collection → Update shared cards from this phone**
   refreshes only currently shared items, after confirmation. This brings old
   text copies up to the new format. Local-only and hidden items are not added.
@@ -207,8 +211,15 @@
   interrupted ones; source/prepared files must each be <=6 MiB. No resumable
   upload or large-video support in this preview.
 - Photos are bounded to 2048-pixel decode samples, orientation-adjusted and
-  re-encoded to JPEG without EXIF metadata. MP4s are uploaded **unchanged** and
-  may contain location/date/device metadata, faces, plates and audio. A warning
+  re-encoded to JPEG without EXIF metadata. MP4s are losslessly remuxed from an
+  allowlist of H.264/H.265 video and optional AAC audio, with source container
+  tags omitted and output timestamps cleared. Faces, plates, voices, burned-in
+  dates and information embedded in encoded streams remain; this is not content
+  anonymization. Unsupported/encrypted/corrupt/oversized clips fail closed, never
+  upload unchanged. Temporary muxer files are app-private and cleaned in a
+  finally block; process termination can leave cache files until cache cleanup.
+  Existing cloud files/downloaded copies are not scrubbed retroactively. No
+  compression, duration limit, expiry, new SQL or storage-limit change. A warning
   requires explicit confirmation. Animated photos become a still JPEG.
 - Media uses the private `ring-media` bucket and JWT-authorized downloads, not
   public/signed URLs. Owner/friend/post/attachment access is checked on new

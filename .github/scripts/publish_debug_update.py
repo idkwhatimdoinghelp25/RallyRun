@@ -85,6 +85,23 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Video privacy: before an explicitly confirmed share/update, MP4s are locally
+remuxed with Android MediaExtractor/MediaMuxer into a fresh A/V-only container.
+Compressed picture/audio samples are copied without re-encoding. Source GPS,
+device, descriptive and recording-date container tags and extra data/subtitle
+tracks are omitted. Output container creation/modification times and generated
+handler/compressor names are cleared without shifting media offsets. Display
+rotation is preserved. Source and prepared MP4 must STILL each fit 6 MiB.
+Unsupported/encrypted/corrupt/oversized clips stop that card; never raw fallback.
+Original local files remain untouched. No compression, new duration limit,
+expiry, automatic deletion, storage-limit or SQL change. Existing cloud uploads
+and downloaded copies are not scrubbed retroactively. Faces, plates, voices,
+burned-in text and information inside encoded streams remain; not anonymization.
+App-private muxer scratch files are cleaned on normal/error completion; abrupt
+process termination can leave private cache residue. New synthetic tagged-video
+Android emulator tests check packet hashes, decode, rotation and metadata removal;
+manufacturer-specific camera formats/playback still need a handset share test.
+
 Get steppin’: a separate walking mode beside Just drive. Start after confirming
 and granting precise location. A location foreground service, ongoing notification
 and partial wake lock record GPS distance, elapsed time, average/peak speed and
@@ -171,7 +188,7 @@ Do not rerun that migration or the founder assignment just for this APK.
 No automatic sync; choose Update again after local edits. Full items exceeding
 eight media slots, supported formats or text limits fail visibly, not silently
 drop content. Photos may be <=32 MiB locally and are re-encoded <=6 MiB for
-upload; MP4s stay <=6 MiB unchanged. Existing immutable uploads consume slots;
+upload; MP4 source/prepared copies stay <=6 MiB and are privacy-remuxed. Existing immutable uploads consume slots;
 matching bytes are reused, old unreferenced attachments become hidden, not
 deleted. Real two-account uploads, playback and visual layout need device checks.
 
@@ -192,7 +209,7 @@ See README and supabase/README.md at commit `{sha}` for features and limitations
 Friends now has a top-level button and per-friend shared-item views. Account setup
 stays in Profile. Explicit photo / short MP4 attachments need the new friends/media
 Supabase migration; originals are never automatically uploaded. Photos are
-re-encoded without EXIF; MP4s retain original metadata and require confirmation.
+re-encoded without EXIF; MP4 source container tags are scrubbed and sharing still requires confirmation.
 Attachments are limited to 6 MiB each, eight slots per item, in a private bucket.
 Read README and supabase/README.md before enabling media. SQL permission tests for
 this same commit must also pass before publishing this update. Founder alias 1

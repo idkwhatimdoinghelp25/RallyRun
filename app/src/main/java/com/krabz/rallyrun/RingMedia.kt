@@ -38,8 +38,7 @@ object RingMediaPreparation {
         } ?: error("This local media link is no longer readable. Relink it in Profile/Trips first.")
         require(raw.isNotEmpty()) { "The selected file is empty." }
         if (choice.mime=="video/mp4") {
-            require(raw.size>=12 && String(raw,4,4,Charsets.US_ASCII)=="ftyp") { "This is not a supported MP4 container." }
-            return PreparedRingMedia(raw,"video/mp4")
+            return PreparedRingMedia(RingVideoPreparation.scrub(context,raw),"video/mp4")
         }
         require(choice.mime.startsWith("image/")) { "Only photos and MP4 videos are supported." }
         val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
