@@ -60,7 +60,7 @@ class ResponsiveSummaryDialog(
                 label(heading,22f,true)
                 if(introduction.isNotBlank()) label(introduction,16f)
                 label(detail,16f)
-            },ScrollView.LayoutParams(-1,-2))
+            },FrameLayout.LayoutParams(-1,-2))
         }
         panel.addView(body,LinearLayout.LayoutParams(-1,0,1f))
         panel.addView(View(context).apply { setBackgroundColor(look.border) },LinearLayout.LayoutParams(-1,dp(1)))
@@ -89,7 +89,7 @@ class ResponsiveSummaryDialog(
                 addView(button(action),LinearLayout.LayoutParams(0,-2,1f).apply { if(index>0) marginStart=dp(8) })
             }
         },LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(6) })
-        footer.addView(controls,ScrollView.LayoutParams(-1,-2))
+        footer.addView(controls,FrameLayout.LayoutParams(-1,-2))
         panel.addView(footer,LinearLayout.LayoutParams(-1,-2))
         root.addView(panel,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
         fun fitPanel() {
