@@ -136,6 +136,12 @@ unchanged. Screen-off/app-switch continuity, notification stopping, permission
 denial, recovery and step accuracy MUST still be tested on the actual handset.
 Automated unit/static checks are not a real-device background recording guarantee.
 
+Friends list: each friend/request now has a separate, spaced card. Tap an accepted
+friend's name to open their shared profile. The three-dot menu inside each list
+card and accepted friend's profile holds Remove/Block, still behind confirmation.
+Names wrap for larger fonts; request acceptance stays separate. No friend-data,
+SQL or access-policy changes. Two additional emulator friend-card tests are required.
+
 Destination keyboard fix: the bottom action card now hides while the keyboard
 is visible instead of rising over the destination field. It returns when the
 keyboard closes, including Back-to-dismiss. Search text is preserved. Android

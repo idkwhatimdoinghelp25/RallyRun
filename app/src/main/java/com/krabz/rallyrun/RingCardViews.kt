@@ -27,9 +27,14 @@ class RingCardViews(private val host: Activity,private val images: RingImages) {
         },FrameLayout.LayoutParams(-1,-1))
         layoutParams=LinearLayout.LayoutParams(-1,dp(height))
     }
-    fun profileHeader(profile: RingProfileHeader,open: (String) -> Unit)=LinearLayout(host).apply {
+    fun profileHeader(profile: RingProfileHeader,options: android.view.View?=null,open: (String) -> Unit)=LinearLayout(host).apply {
         orientation=LinearLayout.VERTICAL;background=shape();setPadding(dp(16),dp(14),dp(16),dp(16))
         layoutParams=LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(16) }
+        if(options!=null) addView(LinearLayout(host).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            addView(text("Friend",13f,true),LinearLayout.LayoutParams(0,-2,1f))
+            addView(options,LinearLayout.LayoutParams(dp(48),dp(48)))
+        },LinearLayout.LayoutParams(-1,-2))
         addView(LinearLayout(host).apply {
             gravity=Gravity.CENTER_VERTICAL
             addView(text(profile.name,30f).apply { setPadding(0,0,dp(16),0) },LinearLayout.LayoutParams(0,-2,1f))

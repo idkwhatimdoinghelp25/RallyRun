@@ -1,5 +1,19 @@
 # RallyRun — Android prototype
 
+## Version 0.27 debug — clearer friend cards and three-dot options
+
+- Each friend/request has its own bordered card with spacing between entries.
+  Accepted friends have a tappable name/status area to open their shared profile.
+  Names wrap with the phone's font size rather than crowding a fixed-width button.
+- Remove and Block are in an accessible, 48dp three-dot menu inside each card.
+  The same menu is available inside an accepted friend's profile card. Both actions
+  still require confirmation; opening a menu changes nothing. Incoming requests
+  retain a separate Accept action; blocked entries have no management menu.
+- No backend, SQL, access-policy, friend-data or local-recording changes. Includes
+  the v0.26 summary layout fix. Two additional emulator UI tests are release gates
+  alongside all previous tests and signing/upgrade checks. Handset testing remains
+  required. Install over RallyRun Next without uninstalling or clearing storage.
+
 ## Version 0.26 debug — responsive walking and trip summaries
 
 - Active/recovered walks and finished trip/walk summaries share a window-bounded

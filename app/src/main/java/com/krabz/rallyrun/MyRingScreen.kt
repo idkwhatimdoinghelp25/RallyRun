@@ -29,6 +29,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
     private var closed=false
     private var prompt: Dialog?=null
     private var mediaViewer: RingMediaViewer?=null
+    private var friendMenu: PopupMenu?=null
     private var selectedOwner: String?=null
     private var selectedCategory: String?=null
     private var selectedPost: String?=null
@@ -44,6 +45,7 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         setOnClickListener { if (!busy) action() }
     }
     private fun page(title: String) {
+        friendMenu?.dismiss();friendMenu=null
         covers.nextPage()
         val root=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL;background=look.backdrop()
             setPadding(dp(16),dp(16),dp(16),dp(16))
@@ -239,24 +241,37 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
             val id=c.getString("id");val incoming=c.getString("recipient")==s.me
             val other=c.getString(if (incoming) "requester" else "recipient");val state=c.getString("status")
             val label=names[other] ?: "Friend ${other.take(8)}"
-            if(state=="accepted") body.addView(button(label) { openCollection(other) })
-            else body.addView(text("$label · ${if(state=="pending") if(incoming) "incoming request" else "request sent" else state}"))
-            fun respond(action: String)=work("Updating connection…",{
-                client.rpc("ring_respond",JSONObject().put("connection_id",id).put("action",action))
-            }) { reload() }
-            if (state=="pending" && incoming) body.addView(button("Accept request") {
-                    confirm("Accept connection?","This person will be able to read every text item and photo/video you currently share, including future items you publish. Local-only items remain private.","Accept") { respond("accept") }
-            })
-            if (state!="blocked") {
-                body.addView(button(if (state=="pending") "Decline / cancel request…" else "Remove connection…") {
-                    confirm("Remove connection?","This stops future authorized access to shared items. It cannot recall copies already downloaded. No local items will be removed.","Remove") { respond("remove") }
-                })
-                body.addView(button("Block connection…") {
-                    confirm("Block connection?","Stops sharing and further requests between these accounts. Unblocking is not available in this preview. Existing downloaded copies cannot be recalled.","Block") { respond("block") }
-                })
-            }
+            val description=when(state) { "accepted" -> "Friend · tap to view profile";"pending" -> if(incoming) "Incoming request" else "Request sent";"blocked" -> "Blocked";else -> state }
+            val open: (() -> Unit)?=if(state=="accepted") ({ if(!busy && !closed) openCollection(other) }) else null
+            val accept: (() -> Unit)?=if(state=="pending" && incoming) ({
+                if(!busy && !closed) confirm("Accept connection?","This person will be able to read every text item and photo/video you currently share, including future items you publish. Local-only items remain private.","Accept") { respondConnection(id,"accept") }
+            }) else null
+            val more: ((android.view.View) -> Unit)?=if(state!="blocked") ({ anchor -> connectionOptions(anchor,id,label,state) }) else null
+            body.addView(RingFriendViews(host).card(label,description,open,accept,more))
         }
         if (s.connections.length()>200) body.addView(text("Showing up to 200 connections; pagination is not in this preview.",true))
+    }
+    private fun respondConnection(id: String,action: String)=work("Updating connection…",{
+        client.rpc("ring_respond",JSONObject().put("connection_id",id).put("action",action))
+    }) {
+        if(action!="accept") { selectedOwner=null;selectedCategory=null;selectedPost=null;pauseMedia() }
+        reload()
+    }
+    private fun connectionOptions(anchor: android.view.View,id: String,name: String,state: String) {
+        if(busy || closed || state=="blocked") return
+        friendMenu?.dismiss()
+        friendMenu=PopupMenu(host,anchor).apply {
+            menu.add(0,1,0,if(state=="pending") "Decline / cancel request…" else "Remove friend…")
+            menu.add(0,2,1,"Block friend…")
+            setOnMenuItemClickListener { item ->
+                if(!busy && !closed) when(item.itemId) {
+                    1 -> confirm("Remove $name?","This stops future authorized access to shared items. It cannot recall copies already downloaded. No local items will be removed.","Remove") { respondConnection(id,"remove") }
+                    2 -> confirm("Block $name?","Stops sharing and further requests between these accounts. Unblocking is not available in this preview. Existing downloaded copies cannot be recalled.","Block") { respondConnection(id,"block") }
+                }
+                true
+            }
+            show()
+        }
     }
     private fun openCollection(owner: String) {
         selectedOwner=owner;selectedCategory=null;selectedPost=null;collectionPage=0;pauseMedia();reload()
@@ -278,7 +293,9 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         val posts=CollectionActions.shared(ownerPosts,owner)
         if(selectedCategory==null) {
             val profile=RingProfilePage.header(owner,own,nickname,ownerPosts,items(s.media))
-            body.addView(RingCardViews(host,covers).profileHeader(profile) { openSharedMedia(it) })
+            val connection=if(own) null else items(s.connections).firstOrNull { it.getString("status")=="accepted" && setOf(it.getString("requester"),it.getString("recipient"))==setOf(s.me,owner) }
+            val options=connection?.let { c -> RingFriendViews(host).overflow(name) { anchor -> connectionOptions(anchor,c.getString("id"),name,"accepted") } }
+            body.addView(RingCardViews(host,covers).profileHeader(profile,options) { openSharedMedia(it) })
             val collections=LinearLayout(host).apply { orientation=LinearLayout.HORIZONTAL }
             for(kind in RingProfilePage.collections) collections.addView(button("${RingCards.category(kind)}\n${posts.count { it.getString("kind")==kind }} ${if(own) "items" else "shared"}") {
                 selectedCategory=kind;selectedPost=null;collectionPage=0;pauseMedia();reload()
@@ -402,5 +419,5 @@ class MyRingScreen(private val host: Activity,private val setupOnly: Boolean=fal
         } catch (_: Exception) { status.text="Could not read local items. Nothing was uploaded or overwritten." }
     }
     fun pauseMedia() { mediaViewer?.dismiss();mediaViewer=null }
-    override fun dismiss() { closed=true;pauseMedia();covers.close();localImages.close();prompt?.dismiss();worker.shutdown();super.dismiss() }
+    override fun dismiss() { closed=true;friendMenu?.dismiss();pauseMedia();covers.close();localImages.close();prompt?.dismiss();worker.shutdown();super.dismiss() }
 }
