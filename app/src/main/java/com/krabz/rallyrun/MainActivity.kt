@@ -93,7 +93,8 @@ class MainActivity : Activity(), LocationListener {
     private var walkingSummary: TripSummary? = null
     private lateinit var walkingButton: Button
     private var statsError = false
-    private var summaryDialog: AlertDialog? = null
+    private var summaryDialog: android.app.Dialog? = null
+    private var deferredSummaryId: String? = null
     private var statsScreen: StatsScreen? = null
     private var statsPickerTrip: String? = null
     private var statsPickerCover = false
@@ -114,7 +115,7 @@ class MainActivity : Activity(), LocationListener {
     private var personalPickerKind = 0
     private var personalPickerCar: String? = null
     private val personalWorker = Executors.newSingleThreadExecutor()
-    private var tripActionDialog: AlertDialog? = null
+    private var tripActionDialog: android.app.Dialog? = null
     private var lastTripCheckpoint = 0L
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -256,6 +257,7 @@ class MainActivity : Activity(), LocationListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        deferredSummaryId=savedInstanceState?.getString("deferred_summary_id")
         statsPickerTrip=savedInstanceState?.getString("stats_picker_trip")
         statsPickerCover=savedInstanceState?.getBoolean("stats_picker_cover",false) ?: false
         personalPickerKind=savedInstanceState?.getInt("personal_picker_kind",0) ?: 0
@@ -1262,19 +1264,20 @@ class MainActivity : Activity(), LocationListener {
         val walk=WalkingService.latest ?: walkingSummary
         if(walk!=null) {
             val active=WalkingService.running
-            val builder=AlertDialog.Builder(this).setTitle(if(active) "Get steppin’ · recording" else "Recover saved walk")
-                .setMessage("${StatsText.detail(walk,preferences.getBoolean("imperial",false))}\n\n${if(active) WalkingService.message else "Recording was interrupted. Resume from the saved checkpoint, or end that saved portion. Unrecorded time/distance/steps are NOT guessed."}")
-                .setNegativeButton("Back",null).setPositiveButton("End & review") { _,_ ->
+            val dialog=ResponsiveSummaryDialog(this,if(active) "Get steppin’ · recording" else "Recover saved walk",
+                "${StatsText.detail(walk,preferences.getBoolean("imperial",false))}\n\n${if(active) WalkingService.message else "Recording was interrupted. Resume from the saved checkpoint, or end that saved portion. Unrecorded time/distance/steps are NOT guessed."}")
+                .action("Back") { it.dismiss() }.action("End & review",primary=true) { modal ->
                     try {
                         if(active && WalkingService.running) startService(Intent(this,WalkingService::class.java).setAction(WalkingService.END))
                         else { TripStore(this).finishWalk(walk);WalkingStore(this).write(null) }
+                        modal.dismiss()
                         main.postDelayed({
                             if(foreground && !isDestroyed) { updateTripUi();if(pendingTrip!=null && walkingSummary==null) reviewTrip() }
                         },700)
                     } catch(e: Exception) { Toast.makeText(this,e.message ?: "Walk kept; please retry.",Toast.LENGTH_LONG).show() }
                 }
-            if(!active) builder.setNeutralButton("Resume recording") { _,_ -> requestWalkPermissions() }
-            tripActionDialog=builder.show();return
+            if(!active) dialog.action("Resume recording") { it.dismiss();requestWalkPermissions() }
+            tripActionDialog=dialog;dialog.show();return
         }
         tripActionDialog=AlertDialog.Builder(this).setTitle("Get steppin’?")
             .setMessage("Record a walk's GPS distance, elapsed time, average/peak speed and hardware steps when available. No destination or car needed.\n\nAn ongoing notification and location foreground service keep it recording with the screen off or another app open. A partial wake lock uses extra battery. Tap End & keep summary in the notification, or return here to end/review. No GPS track is retained or uploaded.\n\nPrecise location is required. Physical activity permission and a step-counter sensor are optional; without them, steps show unavailable, not invented. Notification permission is recommended. Stops count in elapsed time. GPS can undercount; steps are sensor estimates.\n\nForce-stop, reboot, revoked permissions or manufacturer battery restrictions can interrupt recording. Saved checkpoints recover recorded portions, not missing intervals. Start only when ready.")
@@ -1366,28 +1369,28 @@ class MainActivity : Activity(), LocationListener {
                 Toast.makeText(this,"Recording trip · waiting for fresh, accurate GPS. Backgrounding pauses recording.",Toast.LENGTH_LONG).show()
             }.show()
     }
-    private fun reviewTrip() {
+    private fun reviewTrip(automatic: Boolean=false) {
         if (summaryDialog?.isShowing == true) return
         val trip = pendingTrip ?: return
+        if(automatic && deferredSummaryId==trip.id) return
         if (!trip.carAsked) { askTripCar(trip);return }
-        val dialog = AlertDialog.Builder(this).setTitle(if(trip.activity=="walk") "Walk complete" else "Trip complete")
-            .setView(StatsText.content(this,StatsText.detail(trip,preferences.getBoolean("imperial",false))))
-            .setMessage("Save this summary to Profile → Trips? It isn't an online post.")
-            .setCancelable(false).setPositiveButton("Save to Trips",null).setNegativeButton("Don't save",null).create()
+        val dialog = ResponsiveSummaryDialog(this,if(trip.activity=="walk") "Walk complete" else "Trip complete",
+            StatsText.detail(trip,preferences.getBoolean("imperial",false)),
+            "Save this summary to Profile → Trips? It isn't an online post. Later keeps it waiting on this phone; use Review finished trip to return.")
         summaryDialog = dialog
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        dialog.action("Save to Trips",primary=true) {
                 try {
                     TripStore(this).savePending();pendingTrip = null;dialog.dismiss();updateTripUi();showStats()
                 } catch (e: Exception) { Toast.makeText(this,e.message ?: "Save failed; the pending trip was kept.",Toast.LENGTH_LONG).show() }
-            }
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+        }
+        dialog.action("Don't save") {
                 try {
                     TripStore(this).discardPending();pendingTrip = null;dialog.dismiss();updateTripUi()
                     Toast.makeText(this,"This trip was not saved to Trips. Earlier saved trips are unchanged.",Toast.LENGTH_LONG).show()
                 } catch (e: Exception) { Toast.makeText(this,e.message ?: "Couldn't discard; summary was kept.",Toast.LENGTH_LONG).show() }
-            }
         }
+        dialog.action("Later") { deferredSummaryId=trip.id;dialog.dismiss();updateTripUi() }
+        dialog.setOnCancelListener { deferredSummaryId=trip.id;updateTripUi() }
         dialog.show()
     }
     private fun showStats() {
@@ -1602,7 +1605,7 @@ class MainActivity : Activity(), LocationListener {
         main.post(roadTick)
         main.post(driveTick)
         if (activeTrip!=null && plannedTrip && driveSpeech==null) driveSpeech=DriveSpeech(this)
-        if (pendingTrip != null && walkingSummary==null) main.post { if (!isDestroyed && foreground) reviewTrip() }
+        if (pendingTrip != null && walkingSummary==null) main.post { if (!isDestroyed && foreground) reviewTrip(automatic=true) }
     }
     override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance();appUpdates.startup() }
     override fun onPause() { mapView.onPause(); super.onPause() }
@@ -1623,6 +1626,7 @@ class MainActivity : Activity(), LocationListener {
         super.onStop()
     }
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("deferred_summary_id",deferredSummaryId)
         outState.putString("stats_picker_trip",statsPickerTrip);outState.putBoolean("stats_picker_cover",statsPickerCover)
         outState.putInt("personal_picker_kind",personalPickerKind);outState.putString("personal_picker_car",personalPickerCar)
         super.onSaveInstanceState(outState);mapView.onSaveInstanceState(outState)

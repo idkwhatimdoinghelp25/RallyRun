@@ -85,6 +85,18 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Responsive summaries: active/recovered walks and finished walks/trips now use a
+window-bounded layout with a scrolling body and separate reachable controls.
+Sizing follows the current app window, system-bar/cutout/keyboard insets and
+font scaling, with capped tablet width. Unusually short windows can scroll the
+controls too. The accuracy/privacy explanations are retained, not hidden.
+Later leaves the unsaved summary on this phone and returns to the map. Use
+Review finished trip or Profile → Trips to return; a new launch may still
+restore the pending save decision. Save/Don't save remain explicit operations.
+Six emulator layout/recovery tests cover small/landscape/large-font/tablet and
+resizing windows. Samsung/OEM font/display settings still need handset checks.
+No trip-data migration, GPS calculation, recording service, SQL or main change.
+
 Video privacy: before an explicitly confirmed share/update, MP4s are locally
 remuxed with Android MediaExtractor/MediaMuxer into a fresh A/V-only container.
 Compressed picture/audio samples are copied without re-encoding. Source GPS,

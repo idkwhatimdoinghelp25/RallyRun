@@ -1,5 +1,25 @@
 # RallyRun — Android prototype
 
+## Version 0.26 debug — responsive walking and trip summaries
+
+- Active/recovered walks and finished trip/walk summaries share a window-bounded
+  dialog. Long text scrolls separately from Save/End and secondary actions. Width
+  follows the current window (capped on tablets); height respects system bars,
+  cutouts and keyboard insets. Font scaling and live window resizing are preserved,
+  not worked around by shrinking text. On unusually short windows the action area
+  can scroll too. Accuracy/privacy explanations remain available in the body.
+- Finished summaries have **Later**. This leaves the pending outing on this phone,
+  returns to the map and suppresses automatic review for that activity session.
+  Use **Review finished trip** or Profile → Trips to return. A new launch can still
+  reopen a pending save decision; this is recovery, not a lost trip or new recording.
+  Save and Don't save retain their existing explicit actions and failure handling.
+- Six Android emulator tests cover small/landscape/large-font/tablet windows,
+  resizing one open dialog, and Later retaining pending data with manual review.
+  The six video-privacy tests, JVM tests, permission checks and prior-update signing
+  compatibility remain required. Real Samsung/OEM screen and font settings still
+  need handset testing. Update over the installed Next app; do not uninstall.
+- No trip/walk schema, GPS maths, sensor/service, cloud policy, SQL or main changes.
+
 ## Version 0.24 debug — Get steppin’: background walks and hardware steps
 
 - **Get steppin’** beside Just drive starts a separate walking recorder after

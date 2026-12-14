@@ -47,7 +47,7 @@ jobs:
         run: |
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-      - name: Test real Android video metadata remux
+      - name: Test Android video privacy and responsive summary layouts
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
@@ -56,7 +56,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: gradle :app:connectedDebugAndroidTest --no-daemon --console=plain
-      - name: Verify video device test results
+      - name: Verify video and responsive-summary device test results
         if: ${{ !cancelled() }}
         run: |
           python3 - <<'PY'
@@ -69,11 +69,15 @@ jobs:
                       for error in case.findall(tag):
                           message=(case.get('name','')+': '+error.get('message','')+' '+(error.text or ''))[:6000]
                           message=message.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
-                          print('::error title=Video test failure::'+message)
+                          print('::error title=Android device test failure::'+message)
           tests = sum(int(s.get('tests',0)) for s in suites)
           failed = sum(int(s.get('failures',0))+int(s.get('errors',0))+int(s.get('skipped',0)) for s in suites)
-          assert tests == 6 and failed == 0, (tests,failed)
-          print(f'::notice title=Video device privacy::{tests} Android emulator tests passed: tagged A/V, packet hashes, decode, rotation, silent video, rejection and cap checks.')
+          cases=[c for s in suites for c in s.findall('testcase')]
+          video=[c for c in cases if c.get('classname','').endswith('VideoPrivacyDeviceTest')]
+          layout=[c for c in cases if c.get('classname','').endswith('SummaryLayoutDeviceTest')]
+          assert tests == 12 and failed == 0 and len(video)==6 and len(layout)==6, (tests,failed,len(video),len(layout))
+          print('::notice title=Video device privacy::6 Android emulator tests passed: tagged A/V, packet hashes, decode, rotation, silent video, rejection and cap checks.')
+          print('::notice title=Responsive summaries::6 Android emulator tests passed: small phone, landscape, large font, tablet, window resizing and Later keeps pending summary with explicit review.')
           PY
       - name: Verify test results and APK signature
         run: |
