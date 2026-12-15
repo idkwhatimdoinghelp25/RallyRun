@@ -2,6 +2,11 @@
 # Fail closed and retain evidence if instrumentation stalls before its first result.
 set -uo pipefail
 mkdir -p device-test-diagnostics
+# Install only on this disposable CI emulator and answer runtime GPS permissions
+# before ActivityScenario waits for the map activity to become idle/resumed.
+adb install -r -t app/build/outputs/apk/debug/app-debug.apk || exit 1
+adb shell pm grant com.krabz.rallyrun.next android.permission.ACCESS_COARSE_LOCATION || exit 1
+adb shell pm grant com.krabz.rallyrun.next android.permission.ACCESS_FINE_LOCATION || exit 1
 adb logcat -c
 adb logcat -v threadtime TestRunner:I AndroidJUnitRunner:I AndroidRuntime:E ActivityManager:W '*:S' \
   > device-test-diagnostics/logcat.txt 2>&1 &

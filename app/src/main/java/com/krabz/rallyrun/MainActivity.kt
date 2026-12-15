@@ -501,8 +501,14 @@ class MainActivity : Activity(), LocationListener {
             map = ready
             ready.uiSettings.isAttributionEnabled = true
             ready.uiSettings.isLogoEnabled = true
+            var appliedOverlayHeights: Pair<Int,Int>?=null
             fun fitOverlays() {
                 val bottomHeight=if(bottom.visibility==View.GONE) 0 else bottom.height
+                val heights=top.height to bottomHeight
+                // MapLibre's padding/margin setters request another layout even
+                // for identical values. Do not feed that layout back into itself.
+                if(appliedOverlayHeights==heights) return
+                appliedOverlayHeights=heights
                 ready.setPadding(dp(18), top.height + dp(28), dp(18), bottomHeight + dp(28))
                 ready.uiSettings.setAttributionMargins(dp(92), 0, 0, bottomHeight + dp(28))
                 ready.uiSettings.setLogoMargins(dp(16), 0, 0, bottomHeight + dp(28))
