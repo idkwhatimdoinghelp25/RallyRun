@@ -55,6 +55,10 @@ class SummaryLayoutDeviceTest {
                         assertTrue("Long summary must scroll",body.canScrollVertically(1))
                         assertTrue("Wide window should cap panel width",panel.width<=640)
                         assertTrue("Controls must not overlap body",body.bottom<=footer.top)
+                        // fullScroll otherwise animates for several frames;
+                        // waitForIdleSync does not wait for that animation.
+                        body.isSmoothScrollingEnabled=false
+                        footer.isSmoothScrollingEnabled=false
                         body.fullScroll(View.FOCUS_DOWN);footer.fullScroll(View.FOCUS_DOWN)
                     }
                     instrumentation.waitForIdleSync()
