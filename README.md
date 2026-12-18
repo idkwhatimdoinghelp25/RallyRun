@@ -1,5 +1,21 @@
 # RallyRun — Android prototype
 
+## Version 0.28 debug — unclutter the map while recording a drive
+
+- Starting either a planned drive or **Just drive** hides branding, search,
+  destination details, Plan/Replay and Profile/Friends/Settings until the drive
+  ends. The route and destination stay intact for when you are parked again.
+- A compact footer retains **End trip** (distance/time), **Re-centre**, **Follow**
+  and **Music**. Live guidance, speed and relevant road warnings remain; the top
+  card disappears entirely when it has nothing relevant to show.
+- Map padding follows the visible panels, including an entirely hidden top card,
+  without reintroducing the MapLibre layout feedback loop.
+- Two additional emulator tests gate the release: portrait and short landscape
+  windows, reachable controls, usable map space and restoration of parked UI.
+  Existing summary, friend-card and video tests stay required (16 total).
+- Install over RallyRun Next without uninstalling or clearing storage. No new
+  SQL migration, recording maths, trip format or permissions change.
+
 ## Version 0.27 debug — clearer friend cards and three-dot options
 
 - Each friend/request has its own bordered card with spacing between entries.

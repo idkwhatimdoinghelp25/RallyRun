@@ -171,6 +171,8 @@ class MainActivity : Activity(), LocationListener {
     private var replaying = false
     private lateinit var replayButton: Button
     private lateinit var bottomPanel: View
+    private lateinit var topPanel: LinearLayout
+    private val parkedOnlyViews=mutableListOf<View>()
     private var lastFixNanos = 0L
     private var music: MediaController? = null
     private var musicFuture: ListenableFuture<MediaController>? = null
@@ -316,6 +318,8 @@ class MainActivity : Activity(), LocationListener {
             elevation = dp(8).toFloat()
         }
         themed(top, "card")
+        topPanel=top
+        top.tag="trip_top_panel"
         val brand = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         brand.addView(label("RALLYRUN", 22f).apply {
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
@@ -332,9 +336,12 @@ class MainActivity : Activity(), LocationListener {
             setOnClickListener { showMusic() }
         }, "chip"))
         top.addView(brand)
-        top.addView(themed(label("Less scrolling. More exploring.", 12f).apply {
+        parkedOnlyViews+=brand
+        val tagline=themed(label("Less scrolling. More exploring.", 12f).apply {
             setTextColor(Color.rgb(154, 168, 184))
-        }, "muted"))
+        }, "muted")
+        top.addView(tagline)
+        parkedOnlyViews+=tagline
         val searchRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             background = rounded(panel, 16)
@@ -364,6 +371,8 @@ class MainActivity : Activity(), LocationListener {
             background = rounded(accent, 12)
         }, "primary"), LinearLayout.LayoutParams(dp(54), dp(40)))
         top.addView(searchRow, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+        parkedOnlyViews+=searchRow
+        searchRow.tag="trip_search"
         val nowPlaying = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
         musicRow = nowPlaying
         musicTitle = themed(label("", 12f), "muted").apply {
@@ -404,16 +413,20 @@ class MainActivity : Activity(), LocationListener {
             elevation = dp(10).toFloat()
         }
         bottomPanel = bottom
+        bottom.tag="trip_bottom_panel"
         themed(bottom, "card")
         val handle = View(this).apply { background = rounded(Color.rgb(73, 84, 98), 3) }
         bottom.addView(handle, LinearLayout.LayoutParams(dp(34), dp(4)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             bottomMargin = dp(8)
         })
-        bottom.addView(themed(label("YOUR NEXT ROAD", 10f).apply {
+        parkedOnlyViews+=handle
+        val nextRoad=themed(label("YOUR NEXT ROAD", 10f).apply {
             setTextColor(accent)
             letterSpacing = 0.15f
-        }, "accent"))
+        }, "accent")
+        bottom.addView(nextRoad)
+        parkedOnlyViews+=nextRoad
         destinationText = label("Pick somewhere worth the drive.", 20f).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 2
@@ -426,6 +439,8 @@ class MainActivity : Activity(), LocationListener {
         }
         themed(status, "muted")
         bottom.addView(status)
+        parkedOnlyViews+=destinationText
+        parkedOnlyViews+=status
         updateBanner=themed(label("",13f),"accent").apply {
             visibility=View.GONE;isFocusable=true;minHeight=dp(48)
             setOnClickListener { appUpdates.details() }
@@ -464,13 +479,20 @@ class MainActivity : Activity(), LocationListener {
             followButton.setTextColor(if (following) appearance.accentInk else appearance.text)
             if (following) locate()
         }
-        addControl(followButton,true)
+        addControl(followButton)
+        addControl(button("♫ Music") { showMusic() }.apply {
+            contentDescription="Open local music player"
+            tag="trip_music"
+            visibility=View.GONE
+        },true)
         bottom.addView(controls)
         val navigation=LinearLayout(this)
         listOf("Profile" to { showProfile() },"Friends" to { showFriends() },"Settings" to { settings() }).forEachIndexed { index,(title,action) ->
             navigation.addView(button(title,action),LinearLayout.LayoutParams(0,dp(46),1f).apply { if(index<2) rightMargin=dp(6) })
         }
         bottom.addView(navigation)
+        navigation.tag="trip_navigation"
+        parkedOnlyViews+=navigation
         speedBubble=SpeedBubble(this)
         root.addView(speedBubble)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
@@ -504,15 +526,16 @@ class MainActivity : Activity(), LocationListener {
             var appliedOverlayHeights: Pair<Int,Int>?=null
             fun fitOverlays() {
                 val bottomHeight=if(bottom.visibility==View.GONE) 0 else bottom.height
-                val heights=top.height to bottomHeight
+                val topHeight=if(top.visibility==View.GONE) 0 else top.height
+                val heights=topHeight to bottomHeight
                 // MapLibre's padding/margin setters request another layout even
                 // for identical values. Do not feed that layout back into itself.
                 if(appliedOverlayHeights==heights) return
                 appliedOverlayHeights=heights
-                ready.setPadding(dp(18), top.height + dp(28), dp(18), bottomHeight + dp(28))
+                ready.setPadding(dp(18), topHeight + dp(28), dp(18), bottomHeight + dp(28))
                 ready.uiSettings.setAttributionMargins(dp(92), 0, 0, bottomHeight + dp(28))
                 ready.uiSettings.setLogoMargins(dp(16), 0, 0, bottomHeight + dp(28))
-                ready.uiSettings.setCompassMargins(0, top.height + dp(28), dp(18), 0)
+                ready.uiSettings.setCompassMargins(0, topHeight + dp(28), dp(18), 0)
             }
             bottom.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitOverlays() }
             top.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitOverlays() }
@@ -521,6 +544,10 @@ class MainActivity : Activity(), LocationListener {
             root.post { fitOverlays() }
             loadMapStyle(true)
             ready.addOnMapLongClickListener { point ->
+                if(activeTrip!=null) {
+                    Toast.makeText(this,"End the trip while parked before changing map destinations or notes.",Toast.LENGTH_SHORT).show()
+                    return@addOnMapLongClickListener true
+                }
                 AlertDialog.Builder(this).setTitle("Selected map point")
                     .setItems(arrayOf("Set destination","Save camera / temporary check note")) { _,choice ->
                         if (choice == 0) chooseDestination(point,"Pinned destination") else showRoadAlerts(point)
@@ -701,6 +728,7 @@ class MainActivity : Activity(), LocationListener {
     private fun updateRoadWarning(chime: Boolean) {
         if (!::roadBanner.isInitialized) return
         roadBanner.visibility = View.GONE
+        refreshTripChrome()
         val fix = roadFix ?: return
         val age = (android.os.SystemClock.elapsedRealtimeNanos()-fix.elapsedRealtimeNanos)/1_000_000
         if (!foreground || replaying || !preferences.getBoolean("road_alerts_enabled",false) ||
@@ -710,6 +738,7 @@ class MainActivity : Activity(), LocationListener {
         val distance = if (preferences.getBoolean("imperial",false)) "${(metres*3.28084/10).toInt()*10} ft" else "${(metres/10).toInt()*10} m"
         roadBanner.text = "${if (note.kind == "temporary") "Check note" else "Saved camera"} nearby · $distance\n${note.label} · unverified, not route-matched"
         roadBanner.visibility = View.VISIBLE
+        refreshTripChrome()
         val now = android.os.SystemClock.elapsedRealtime()
         if (chime && preferences.getBoolean("road_alerts_chime",false) && near.any { now-(roadChimed[it.first.id] ?: -600_001L) >= 600_000L }) {
             near.forEach { roadChimed[it.first.id] = now }
@@ -903,7 +932,8 @@ class MainActivity : Activity(), LocationListener {
     }
     private fun refreshMusic() {
         val player = music ?: return
-        musicRow.visibility = if (player.mediaItemCount > 0) View.VISIBLE else View.GONE
+        musicRow.visibility = if (player.mediaItemCount > 0 && activeTrip==null) View.VISIBLE else View.GONE
+        refreshTripChrome()
         musicTitle.text = player.playerError?.let { "File unavailable — tap Music" }
             ?: player.mediaMetadata.title ?: "Local music"
         musicPlay.text = if (player.isPlaying) "Pause" else "Play"
@@ -1229,6 +1259,24 @@ class MainActivity : Activity(), LocationListener {
         }
     }
 
+    /** Planning is a parked activity. Keep only recording/map controls and live alerts underway. */
+    private fun refreshTripChrome() {
+        if (!::topPanel.isInitialized || !::bottomPanel.isInitialized || !::replayButton.isInitialized) return
+        val recording=activeTrip!=null
+        val parkedVisibility=if(recording) View.GONE else View.VISIBLE
+        parkedOnlyViews.forEach { it.visibility=parkedVisibility }
+        routeButton.visibility=parkedVisibility
+        replayButton.visibility=if(!recording && routeDistance!=null) View.VISIBLE else View.GONE
+        musicRow.visibility=if(!recording && (music?.mediaItemCount ?: 0)>0) View.VISIBLE else View.GONE
+        bottomPanel.findViewWithTag<View>("trip_music")?.visibility=if(recording) View.VISIBLE else View.GONE
+        topPanel.setPadding(dp(if(recording) 12 else 16),dp(if(recording) 6 else 14),
+            dp(if(recording) 12 else 16),dp(if(recording) 6 else 14))
+        bottomPanel.setPadding(dp(if(recording) 10 else 18),dp(if(recording) 8 else 14),
+            dp(if(recording) 10 else 18),dp(if(recording) 8 else 14))
+        liveCueText.maxLines=if(recording) 2 else 3
+        topPanel.visibility=if((0 until topPanel.childCount).any { topPanel.getChildAt(it).visibility==View.VISIBLE }) View.VISIBLE else View.GONE
+        topPanel.post { refitKeyboardOverlays?.invoke() }
+    }
     private fun refreshDrivingUi() {
         if (::updateBanner.isInitialized) updateBanner.visibility=if (foreground && updateOffer!=null && activeTrip==null && pendingTrip==null && walkingSummary==null) View.VISIBLE else View.GONE
         if (!::speedBubble.isInitialized) return
@@ -1237,6 +1285,7 @@ class MainActivity : Activity(), LocationListener {
             liveCueText.visibility=if (activeTrip!=null && plannedTrip && !replaying) View.VISIBLE else View.GONE
             liveCueText.text=latestGuidance.ifBlank { "Callouts paused · route wasn't restored. Stats continue; end/replan when parked." }
         }
+        refreshTripChrome()
         if (!preferences.getBoolean("live_voice",true)) driveSpeech?.stop()
     }
     private fun syncWalk() {
@@ -1371,7 +1420,7 @@ class MainActivity : Activity(), LocationListener {
                 following=true;followButton.text="Follow: on";followButton.setTextColor(appearance.accentInk)
                 lastTripCheckpoint = now
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                beginLocation();updateTripUi()
+                hideKeyboard();beginLocation();updateTripUi()
                 Toast.makeText(this,"Recording trip · waiting for fresh, accurate GPS. Backgrounding pauses recording.",Toast.LENGTH_LONG).show()
             }.show()
     }

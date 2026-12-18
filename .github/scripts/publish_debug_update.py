@@ -85,6 +85,15 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Compact trip map: starting a planned trip or Just drive now hides the branding,
+destination search/details, planning/replay buttons and Profile/Friends/Settings.
+Keep End trip with distance/time, Re-centre, Follow and a compact Music shortcut.
+Live route guidance, speed estimates and nearby-road warnings remain available;
+an empty top panel disappears. End the trip while parked to restore planning.
+The destination and route are preserved, not cleared. Two added emulator tests
+check portrait/landscape map space and the recording-to-parked state transition.
+No recording maths, stored-trip format or backend/SQL changes in this update.
+
 Responsive summaries: active/recovered walks and finished walks/trips now use a
 window-bounded layout with a scrolling body and separate reachable controls.
 Sizing follows the current app window, system-bar/cutout/keyboard insets and

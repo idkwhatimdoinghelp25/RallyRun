@@ -88,7 +88,9 @@ jobs:
           video=[c for c in cases if c.get('classname','').endswith('VideoPrivacyDeviceTest')]
           layout=[c for c in cases if c.get('classname','').endswith('SummaryLayoutDeviceTest')]
           friends=[c for c in cases if c.get('classname','').endswith('FriendCardDeviceTest')]
-          assert tests == 14 and failed == 0 and len(video)==6 and len(layout)==6 and len(friends)==2, (tests,failed,len(video),len(layout),len(friends))
+          tripmap=[c for c in cases if c.get('classname','').endswith('TripMapLayoutDeviceTest')]
+          assert tests == 16 and failed == 0 and len(video)==6 and len(layout)==6 and len(friends)==2 and len(tripmap)==2, (tests,failed,len(video),len(layout),len(friends),len(tripmap))
+          print('::notice title=Compact trip map::2 Android emulator tests passed: portrait and landscape recording hide planning controls, preserve guidance and End trip, leave map space, and restore the parked controls and destination.')
           print('::notice title=Video device privacy::6 Android emulator tests passed: tagged A/V, packet hashes, decode, rotation, silent video, rejection and cap checks.')
           print('::notice title=Responsive summaries::6 Android emulator tests passed: small phone, landscape, large font, tablet, window resizing and Later keeps pending summary with explicit review.')
           print('::notice title=Friend cards::2 Android emulator tests passed: distinct spaced cards, large-font long names, separate profile/options targets, request accept and blocked-state controls.')
