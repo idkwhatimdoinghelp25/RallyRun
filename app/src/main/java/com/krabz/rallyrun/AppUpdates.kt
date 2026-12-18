@@ -2,9 +2,7 @@ package com.krabz.rallyrun
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import org.json.JSONArray
@@ -13,7 +11,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
-/** Public GitHub metadata only. Never sends a GitHub/Supabase token or personal data. */
+/** Public GitHub releases only. Never sends a GitHub/Supabase token or personal data. */
 class AppUpdates(private val host: Activity,private val safeToPrompt: () -> Boolean,private val onOffer: (UpdateOffer?) -> Unit) {
     private val prefs=host.getSharedPreferences("rallyrun_updates",Activity.MODE_PRIVATE)
     private val worker=Executors.newSingleThreadExecutor()
@@ -22,6 +20,7 @@ class AppUpdates(private val host: Activity,private val safeToPrompt: () -> Bool
     private var processChecked=false
     private var prompt: AlertDialog?=null
     private var available: UpdateOffer?=null
+    private val installers=UpdateInstallers(host,safeToPrompt)
     private val installedCode: Long
         get() { val p=host.packageManager.getPackageInfo(host.packageName,0);return if (Build.VERSION.SDK_INT>=28) p.longVersionCode else p.versionCode.toLong() }
     @Suppress("DEPRECATION")
@@ -70,6 +69,7 @@ class AppUpdates(private val host: Activity,private val safeToPrompt: () -> Bool
         }
     }
     fun startup() {
+        installers.startup()
         if (closed || !prefs.getBoolean("automatic",true)) return
         if (available!=null && safeToPrompt()) onOffer(available?.takeIf { it.code>prefs.getLong("skip_code",0) })
         if (processChecked) return
@@ -124,14 +124,19 @@ class AppUpdates(private val host: Activity,private val safeToPrompt: () -> Bool
         if (!safeToPrompt()) return
         prompt?.dismiss()
         prompt=AlertDialog.Builder(host).setTitle("RallyRun Next ${offer.pointer.version} available")
-            .setMessage("Latest compatible debug build found · version code ${offer.code}\n\nUpdate directly from your installed version to ${offer.pointer.version}; intermediate versions are not required. Download only ${offer.pointer.apkName} from this project's GitHub release. Keep the existing app installed. Android checks the APK signature/package and asks before installing.\n\nChecked the published releases in the newest 40 feed entries, not unfinished CI builds. This metadata matches this app's package, signer and Android version; the app does not download or hash the APK itself.\n\nAPK SHA-256:\n${offer.sha256}")
-            .setPositiveButton("Open download") { _,_ ->
-                try { host.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(offer.pointer.apkUrl))) }
-                catch (_: Exception) { Toast.makeText(host,"No browser is available to open the download.",Toast.LENGTH_LONG).show() }
+            .setMessage("Latest compatible debug build found · version code ${offer.code}\n\nUpdate directly to ${offer.pointer.version}; intermediate versions are not required. Download ${offer.pointer.apkName} privately inside RallyRun Next, not into browser Downloads. We check the complete APK's SHA-256, package, version and signing identity before offering it to Android. Keep the existing app installed; Android still asks before updating. You may need to allow installs from RallyRun Next.\n\nAfter a successful update, older verified installers in the app's private update folder are automatically removed (disable in Settings if desired). Current/newer installers stay. Browser downloads require a separate selection and deletion confirmation under Settings → Clean old APK downloads. No broad storage access.\n\nPublished debug releases in the newest 40 feed entries only, not unfinished CI builds.\n\nAPK SHA-256:\n${offer.sha256}")
+            .setPositiveButton("Download update") { _,_ ->
+                installers.download(offer)
             }.setNeutralButton("Later",null).setNegativeButton("Skip this version") { _,_ ->
                 prefs.edit().putLong("skip_code",offer.code).apply();onOffer(null)
             }.show()
     }
-    fun pause() { prompt?.dismiss();prompt=null }
-    fun close() { closed=true;pause();worker.shutdown() }
+    fun cleanupDownloads()=installers.pickOldDownloads()
+    fun installerResult(requestCode: Int,resultCode: Int,data: android.content.Intent?): Boolean {
+        if(requestCode!=UpdateInstallers.PICK_OLD_APKS) return false
+        if(resultCode==Activity.RESULT_OK) host.window.decorView.post { installers.selection(data) }
+        return true
+    }
+    fun pause() { prompt?.dismiss();prompt=null;installers.pause() }
+    fun close() { closed=true;pause();installers.close();worker.shutdown() }
 }

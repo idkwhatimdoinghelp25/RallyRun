@@ -1,5 +1,37 @@
 # RallyRun — Android prototype
 
+## Version 0.29 debug — managed updates and old-installer cleanup
+
+- **Future in-app downloads:** Check for updates → Download update stores one
+  verified installer per release in this app's private `updates/` folder instead
+  of browser Downloads. Download size is capped at 128 MiB; HTTPS hosts/redirects
+  are restricted. SHA-256, package, version and signing identity must match before
+  offering Android's installer. Android still asks before installation; Android
+  8+ may first require allowing installs from RallyRun Next. After allowing it,
+  check updates again: the verified private copy is reused, not downloaded again.
+- On app launch, remove only older RallyRun Next APKs in that private folder,
+  checked against the **actually installed version code and signer**, not the
+  latest offered/downloaded version. Current/newer, corrupt, unknown and unrelated
+  files stay. Canceling an install does not trigger removal of the current APK.
+  Disable **Remove older managed APKs after updates** in Settings if desired.
+- **Existing browser downloads:** Settings → **Clean old APK downloads** → select
+  APKs using Android's file picker (up to 40) → review the verified older copies
+  → explicitly confirm permanent deletion. Names alone are insufficient: the
+  package, signer and actual version must match the older-Next policy. Selected
+  files are rechecked before deletion; changed, current/newer, unrelated or
+  undeletable documents stay. Unreadable files are not guessed at. No uploads,
+  Downloads-folder scan, broad storage permission or persistent folder access.
+- This version must still be downloaded using the previous updater/browser.
+  Existing browser copies cannot be silently cleaned; the picker is required.
+  Keep the installed app: APK cleanup does not uninstall it or change trip data.
+- Twelve new unit tests cover cleanup eligibility, real isolated fixture removal,
+  idempotence, corrupt files, current/newer retention and symlink isolation. Two
+  added emulator tests cover real signed APK identity and FileProvider scope;
+  all 18 emulator tests are required before release. Real-phone picker/install
+  permission and cancellation flows still need handset checks.
+- No backend/SQL, GPS maths, trip-format or main-branch change. This is still a
+  test-signed debug distribution, not a Google Play release.
+
 ## Version 0.28 debug — unclutter the map while recording a drive
 
 - Starting either a planned drive or **Just drive** hides branding, search,

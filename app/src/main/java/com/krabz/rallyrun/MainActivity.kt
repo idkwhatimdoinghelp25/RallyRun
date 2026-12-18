@@ -1027,6 +1027,7 @@ class MainActivity : Activity(), LocationListener {
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if(appUpdates.installerResult(requestCode,resultCode,data)) return
         if (PersonalMedia.accepts(requestCode)) {
             if (requestCode != personalPickerKind) {
                 Toast.makeText(this,"Open Profile and choose the file again. Nothing was changed.",Toast.LENGTH_LONG).show();return
@@ -1191,7 +1192,7 @@ class MainActivity : Activity(), LocationListener {
                 renderPoints()
                 status.text = "Manual start set. Pick a destination and preview."
             }
-        }, { locate() }, { showRoadAlerts() }, { appUpdates.check(true) }).also { screen ->
+        }, { locate() }, { showRoadAlerts() }, { appUpdates.check(true) }, { appUpdates.cleanupDownloads() }).also { screen ->
             screen.setOnDismissListener { settingsScreen = null }
             screen.show()
         }

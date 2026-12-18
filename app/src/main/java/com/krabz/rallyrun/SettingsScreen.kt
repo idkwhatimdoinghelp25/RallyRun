@@ -16,7 +16,8 @@ class SettingsScreen(
     private val onManualStart: () -> Unit,
     private val onGpsStart: () -> Unit,
     private val onRoadAlerts: () -> Unit,
-    private val onUpdates: () -> Unit
+    private val onUpdates: () -> Unit,
+    private val onCleanupInstallers: () -> Unit
 ) : Dialog(host, android.R.style.Theme_Material_NoActionBar) {
     private val prefs = host.getSharedPreferences("rallyrun", Activity.MODE_PRIVATE)
     private val look get() = Appearance(host)
@@ -264,6 +265,14 @@ class SettingsScreen(
             setOnCheckedChangeListener { _,checked -> updatePrefs.edit().putBoolean("automatic",checked).apply() }
         })
         action("Check for updates now", "Current version: $version · configure/install updates while parked") { dismiss();onUpdates() }
+        content.addView(Switch(host).apply {
+            text="Remove older managed APKs after updates";setTextColor(look.text);minHeight=dp(52)
+            isChecked=updatePrefs.getBoolean("cleanup_managed",true)
+            setOnCheckedChangeListener { _,checked -> updatePrefs.edit().putBoolean("cleanup_managed",checked).apply() }
+        })
+        action("Clean old APK downloads", "For previous browser downloads: select APKs, review the verified older RallyRun Next installers, then confirm deletion. Current/newer and unrelated files stay.") {
+            dismiss();onCleanupInstallers()
+        }
         content.addView(text("RallyRun Next · $version\nOptional My Ring accounts. No paid themes. No subscriptions.", 12f, true).apply {
             setPadding(0, dp(24), 0, dp(10))
         })

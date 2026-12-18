@@ -85,6 +85,21 @@ Passed Android unit tests, APK signature verification and the upgrade baselines
 listed in build-compatibility.txt. These are automated checks, not full device
 or on-road certification. Test-signed preview, not a Google Play release.
 
+Installer cleanup (v0.29): future updates downloaded inside the app are stored
+privately, checked against the complete APK SHA-256/package/version/signer, and
+handed to Android for explicit installation. Android 8+ may ask you to allow
+installs from RallyRun Next; after allowing it, check updates again to reuse the
+verified copy. No silent installs or extra copies in browser Downloads.
+On app launch, automatically remove only verified older Next installers in that
+private update folder, compared with the actually installed version. Current/newer,
+unknown and unrelated files are kept. Optional Settings toggle disables cleanup.
+For existing browser downloads use Settings → Clean old APK downloads: choose
+APKs, review the checked older Next list, explicitly confirm permanent deletion.
+No broad storage access, directory scan, uploads or trip/media deletion. Changed,
+unreadable, current/newer and deletion-denied documents are kept. The Android
+picker and installation permissions still need real-phone checks. This initial
+v0.29 download still uses the previous updater/browser. No SQL migration needed.
+
 Compact trip map: starting a planned trip or Just drive now hides the branding,
 destination search/details, planning/replay buttons and Profile/Friends/Settings.
 Keep End trip with distance/time, Re-centre, Follow and a compact Music shortcut.
