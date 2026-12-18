@@ -173,6 +173,7 @@ class MainActivity : Activity(), LocationListener {
     private lateinit var bottomPanel: View
     private lateinit var topPanel: LinearLayout
     private val parkedOnlyViews=mutableListOf<View>()
+    private var refitKeyboardOverlays: (() -> Unit)?=null
     private var lastFixNanos = 0L
     private var music: MediaController? = null
     private var musicFuture: ListenableFuture<MediaController>? = null
@@ -290,7 +291,6 @@ class MainActivity : Activity(), LocationListener {
         window.navigationBarColor = ink
         var explicitKeyboardVisible: Boolean?=null
         var applyKeyboardVisibility: ((Boolean) -> Unit)?=null
-        var refitKeyboardOverlays: (() -> Unit)?=null
         val root = FrameLayout(this).apply {
             setBackgroundColor(ink)
             isFocusableInTouchMode = true
