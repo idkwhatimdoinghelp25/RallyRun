@@ -28,10 +28,14 @@ class UpdateInstallers(private val host: Activity,private val safe: () -> Boolea
     private var busy=false
     private var cleaned=false
     private var prompt: AlertDialog?=null
-    private val flags get()=if(Build.VERSION.SDK_INT>=28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+    // Some Android 9/10 archive parsers populate only the legacy certificate
+    // field. Request both and retain exact signer-set matching, never guess.
+    private val flags get()=PackageManager.GET_SIGNATURES or
+        (if(Build.VERSION.SDK_INT>=28) PackageManager.GET_SIGNING_CERTIFICATES else 0)
     @Suppress("DEPRECATION")
     private fun identity(info: PackageInfo): InstallerIdentity {
-        val signatures=if(Build.VERSION.SDK_INT>=28) info.signingInfo?.apkContentsSigners else info.signatures
+        val modern=if(Build.VERSION.SDK_INT>=28) info.signingInfo?.apkContentsSigners else null
+        val signatures=if(modern.isNullOrEmpty()) info.signatures else modern
         val signers=signatures.orEmpty().map { sha(it.toByteArray()) }.toSet()
         return InstallerIdentity(info.packageName,if(Build.VERSION.SDK_INT>=28) info.longVersionCode else info.versionCode.toLong(),signers)
     }
