@@ -14,12 +14,22 @@ class ShedStore(context: Context) {
     fun read(id: String)=prefs.getString(key(id),null)?.let { ShedRules.decode(it) } ?: ShedDetails()
     fun write(id: String,details: ShedDetails) {
         val encoded=ShedRules.encode(details)
-        check(prefs.edit().putString(key(id),encoded).commit()) { "Couldn't save private diagnostic details. Please retry." }
+        val storageKey=key(id);val prior=prefs.getString(storageKey,null)
+        if(!prefs.edit().putString(storageKey,encoded).commit()) {
+            prefs.edit().putString(storageKey,prior).commit()
+            error("Couldn't save private diagnostic details. Existing data was kept; please retry.")
+        }
+        check(prefs.getString(storageKey,null)==encoded) { "Couldn't verify private diagnostic details." }
     }
     fun selectedCar()=prefs.getString("selected_car",null)
     fun selectCar(id: String) { key(id);prefs.edit().putString("selected_car",id).apply() }
     fun installedFolder()=prefs.getString("installed_folder",null)
-    fun installed(folder: String) { check(prefs.edit().putString("installed_folder",folder).commit()) }
+    fun installed(folder: String) {
+        val prior=prefs.getString("installed_folder",null)
+        if(!prefs.edit().putString("installed_folder",folder).commit()) {
+            prefs.edit().putString("installed_folder",prior).commit();error("Couldn't activate the pack. Previous selection was kept.")
+        }
+    }
     fun prompted()=prefs.getBoolean("setup_prompt_v1",false)
     fun markPrompted() { prefs.edit().putBoolean("setup_prompt_v1",true).apply() }
 }

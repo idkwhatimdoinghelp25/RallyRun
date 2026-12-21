@@ -43,12 +43,13 @@ class ShedDeviceTest {
     @Test fun nativePdfRasterAndZoomUseLocalStaticContent() {
         val instrument=InstrumentationRegistry.getInstrumentation();val context=instrument.targetContext
         val file=File(context.cacheDir,"synthetic-shed-"+UUID.randomUUID()+".pdf")
-        PdfDocument().use { pdf ->
+        val pdf=PdfDocument()
+        try {
             val page=pdf.startPage(PdfDocument.PageInfo.Builder(300,400,1).create())
             page.canvas.drawColor(android.graphics.Color.WHITE)
             page.canvas.drawText("SYNTHETIC TEST PAGE",20f,60f,android.graphics.Paint().apply { textSize=14f })
             pdf.finishPage(page);file.outputStream().use { pdf.writeTo(it) }
-        }
+        } finally { pdf.close() }
         val bitmap=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { pdf ->
             assertEquals(1,pdf.pageCount)
             pdf.openPage(0).use { page -> Bitmap.createBitmap(600,800,Bitmap.Config.ARGB_8888).also { page.render(it,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) } }
