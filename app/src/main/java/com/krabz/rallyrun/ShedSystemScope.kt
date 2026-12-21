@@ -16,8 +16,8 @@ object ShedSystemScope {
     fun family(title:String):String? {
         val text=title.uppercase(Locale.ROOT).split(Regex("\\b(?:CAUTION|IMPORTANT|ATTENTION|CONTENTS)\\b"),limit=2).first()
         return when {
-            listOf("BRAK","ABS","TRACTION").any { text.contains(it) } -> BRAKES
-            listOf("SUPPLEMENTAL RESTRAINT","AIR BAG","AIRBAG","SRS").any { text.contains(it) } -> RESTRAINTS
+            text.contains("BRAK") || Regex("\\b(?:ABS|TRACTION)\\b").containsMatchIn(text) -> BRAKES
+            listOf("SUPPLEMENTAL RESTRAINT","AIR BAG","AIRBAG","SEAT BELT").any { text.contains(it) } || Regex("\\b(?:SRS|SIR)\\b").containsMatchIn(text) -> RESTRAINTS
             listOf("POWERTRAIN","ENGINE","TRANSMISSION","CLUTCH","PCM ","PIM ","FUEL","EXHAUST").any { text.contains(it) } || Regex("\\b6[A-F][0-9A-Z-]*\\b").containsMatchIn(text) -> POWERTRAIN
             listOf("BODY","BCM","INSTRUMENT","WIPER","HORN","LIGHTING","BATTERY","FUSES","WIRING HARNESSES",
                 "HEATING","AIR CONDITION","HVAC","CLIMATE","TELEMATICS","ENTERTAINMENT","DOOR","SEAT","GLASS","ROOF").any { text.contains(it) } -> BODY
