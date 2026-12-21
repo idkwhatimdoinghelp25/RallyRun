@@ -34,6 +34,45 @@ coverage. New diagnostic reader links carry and revalidate the engine choice.
 
 ## Manual register — extraction pending review
 
+### Reproducible automated evidence check (v0.39)
+
+`tools/audit_manual_register.py --text-cache PRIVATE_CACHE --report docs/MANUAL_AUDIT_REPORT.json`
+reconciles the checked-in register with its SHA-bound extraction cache. The
+report pins both catalog/register file digests and lists each detected source
+table's PDF page, original PDF SHA-256 and row count. The latest run checked
+all **1,535 descriptions**, **51 detected table pages in source order**, and
+**2,143 heading-page links**, across **32 documents containing register evidence**.
+All passed these automated extraction checks. **288 table rows still have no
+matched procedure heading** (93 VT, 22 VX, 173 VY); none were assigned guessed
+links. The report does not include the private full-text cache or manual PDFs.
+
+This is not independent PDF/image/OCR verification, complete table discovery,
+human applicability review or procedure/cross-reference validation. All existing
+`extracted_pending_review` statuses remain unchanged. Asset-integrity tests pin
+the report to the actual source register, so stale evidence cannot pass CI.
+
+### System filters, sessions and bookmarks (v0.39)
+
+The fixed Shed strip exposes the saved car/model/engine and explicit reporting
+system. All systems is the default; a DTC prefix never selects a module. The
+system filter uses original heading/context labels and is a reference aid,
+not confirmation that this vehicle has that module or a validated repair path.
+
+Named sessions store raw code input and observations in a separate private
+on-phone store, with no Ring/garage publication, automatic eviction or expiry.
+Reopening restores the exact saved model/pack/engine/system, without changing
+Garage details. Missing/unreadable records are not replaced with an empty store.
+Changing a session's reference requires saving a new session. Per-car limits:
+20 sessions, 100 bookmarks per session, 100,000 input and 12,000 observation
+characters, and 4,000,000 serialized characters. Reaching a limit rejects the
+write without deleting older sessions. No sync/export is implemented here.
+
+The full-model reader enables bookmarking only after successful page rendering.
+Bookmarks retain document identity, PDF SHA-256 and the actual current page;
+opening rechecks the saved session and current model/engine/system, source hash,
+installed pack and page bounds. A bookmark is not a reviewed procedure or proof
+of applicability. Legacy-preview PDFs do not support bookmarking yet.
+
 `dtc-{vt,vx,vy}.json` contains short descriptions from explicit DTC tables and
 uppercase headings, with source document, engine/module chapter context, table
 page and matched heading pages. Where a page distinguishes ABS from ABS/TCS,

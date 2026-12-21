@@ -12,6 +12,7 @@ class ShedEngineScope(catalog:JSONObject) {
         (0 until rows.length()).map { rows.getJSONObject(it) }.associateBy { it.getString("id") }
     }
     init { ShedModelRules.requireAvailable(model) }
+    fun allowsSystem(document:String,system:String)=documents[document]?.let { ShedSystemScope.allows(system,it.getString("title")) } ?: false
     fun allows(document:String,engine:String?):Boolean {
         if(engine !in choices(model).map { it.id }) return false
         val doc=documents[document] ?: return false

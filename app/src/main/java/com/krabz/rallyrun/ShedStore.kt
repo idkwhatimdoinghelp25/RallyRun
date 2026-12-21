@@ -25,6 +25,19 @@ class ShedStore(context: Context) {
     fun selectCar(id: String) { key(id);prefs.edit().putString("selected_car",id).apply() }
     fun installedFolder()=prefs.getString("installed_folder",null)
     fun activePackId()=prefs.getString("active_pack_id",null)
+    fun system(carId:String?,model:String):String {
+        if(carId==null) return ShedSystemScope.ALL
+        key(carId);ShedModelRules.requireAvailable(model)
+        return prefs.getString("system_profile_v1:$carId:$model",null)?.also { ShedSystemScope.requireValid(it) } ?: ShedSystemScope.ALL
+    }
+    fun selectSystem(carId:String,model:String,system:String) {
+        key(carId);ShedModelRules.requireAvailable(model);ShedSystemScope.requireValid(system)
+        val name="system_profile_v1:$carId:$model";val prior=prefs.getString(name,null)
+        if(!prefs.edit().putString(name,system).commit()) {
+            prefs.edit().putString(name,prior).commit();error("Could not save the system choice; previous selection was kept.")
+        }
+        check(prefs.getString(name,null)==system)
+    }
     private fun engineKey(carId:String,model:String):String {
         key(carId);ShedModelRules.requireAvailable(model)
         return "engine_profile_v1:$carId:$model"

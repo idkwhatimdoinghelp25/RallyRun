@@ -91,6 +91,7 @@ class ShedModelActivity: Activity() {
         return ShedRules.effective(car,store.read(id))
     }
     private fun selectedEngine():String?=model?.let { store.engine(intent.getStringExtra("car_id"),it) } ?: browsingEngine
+    private fun selectedSystem():String=model?.let { store.system(intent.getStringExtra("car_id"),it) } ?: ShedSystemScope.ALL
     override fun onCreate(saved:Bundle?) {
         super.onCreate(saved)
         val trip=TripStore(this).read()
@@ -118,13 +119,25 @@ class ShedModelActivity: Activity() {
                             require(engine==store.engine(intent.getStringExtra("car_id"),initial)) { "Engine selection changed; repeat the lookup." }
                             require(ShedEngineScope(data).allows(requested,engine)) { "This chapter is not in the selected engine reference." }
                         }
+                        intent.getStringExtra("source_system")?.let { system ->
+                            require(system==selectedSystem() && ShedEngineScope(data).allowsSystem(requested,system)) { "System selection changed or this chapter belongs to another system. Repeat the lookup." }
+                        }
                         require(requested==intent.getStringExtra("source_document"))
                         val kind=intent.getStringExtra("source_kind")
-                        require(kind==null || kind=="manual_entry")
-                        val asset=if(kind=="manual_entry") "dtc" else "codes"
-                        val codes=assets.open("shed/$asset-${initial.lowercase(java.util.Locale.ROOT)}.json").bufferedReader().use { JSONObject(it.readText()) }
-                        if(kind=="manual_entry") ShedManualRegister(data,codes).requirePage(active,requested,intent.getIntExtra("source_page",0))
-                        else ShedCodeIndex(data,codes).requirePage(active,requested,intent.getIntExtra("source_page",0))
+                        require(kind==null || kind=="manual_entry" || kind=="bookmark")
+                        if(kind=="bookmark") {
+                            val carId=requireNotNull(intent.getStringExtra("car_id"))
+                            val session=ShedSessionStore(this).get(carId,requireNotNull(intent.getStringExtra("diagnostic_session"))) ?: error("Saved session is unavailable; no substitute source was opened.")
+                            val mark=session.bookmarks.singleOrNull { it.id==intent.getStringExtra("bookmark_id") } ?: error("Saved bookmark is unavailable.")
+                            require(session.packId==active.id && session.model==initial && session.engine==selectedEngine() && session.system==selectedSystem())
+                            require(mark.document==requested && mark.page==intent.getIntExtra("source_page",0) && mark.sha256==doc.getString("sha256")) { "Bookmarked source identity changed; original bookmark was kept." }
+                            require(ShedEngineScope(data).allows(requested,session.engine) && ShedEngineScope(data).allowsSystem(requested,session.system))
+                        } else {
+                            val asset=if(kind=="manual_entry") "dtc" else "codes"
+                            val codes=assets.open("shed/$asset-${initial.lowercase(java.util.Locale.ROOT)}.json").bufferedReader().use { JSONObject(it.readText()) }
+                            if(kind=="manual_entry") ShedManualRegister(data,codes).requirePage(active,requested,intent.getIntExtra("source_page",0))
+                            else ShedCodeIndex(data,codes).requirePage(active,requested,intent.getIntExtra("source_page",0))
+                        }
                     }
                     require(store.modelFolder(initial)!=null) { "This source library is not installed." }
                     linkedSource=sourceLink
@@ -225,6 +238,7 @@ class ShedModelActivity: Activity() {
         val root=root("$value reference library") { if(group!=null) { group=null;offset=0;library() } else enginePicker() }
         val body=column()
         body.addView(text("Holden $value · ${ShedEngineScope.title(value,engine)}",21f).apply { tag="pack_engine_heading" })
+        body.addView(text("System: ${ShedSystemScope.title(selectedSystem())}. Change it in the Shed's vehicle/system strip.",13f))
         body.addView(button("Change engine") { enginePicker() }.apply { tag="pack_change_engine" })
         body.addView(text("Showing this engine family and shared-system reference chapters. Shared chapters may contain other variants: check the actual subsection. Unknown chapter applicability is kept separate. Manual audit incomplete.",14f))
         body.addView(text(if(ShedModelRules.compatible(fields(),value)) "$value MODEL FAMILY ONLY. Exact variant applicability is unverified." else "OTHER MODEL — UNVERIFIED REFERENCE ONLY.",17f))
@@ -252,7 +266,7 @@ class ShedModelActivity: Activity() {
         val groups=data.getJSONArray("groups")
         val rows=data.getJSONArray("documents")
         val allDocs=(0 until rows.length()).map { rows.getJSONObject(it) }
-        val eligible=allDocs.filter { scope.allows(it.getString("id"),engine) }
+        val eligible=allDocs.filter { scope.allows(it.getString("id"),engine) && scope.allowsSystem(it.getString("id"),selectedSystem()) }
         if(group==null) {
             for(i in 0 until groups.length()) {
                 val row=groups.getJSONObject(i)
@@ -345,8 +359,22 @@ class ShedModelActivity: Activity() {
         viewingDocument=doc.getString("id");viewingPage=page
         val root=root("$value · page $page / ${doc.getInt("pages")}") { if(linkedSource) finish() else library() }
         root.tag="factory_pdf_${doc.getString("id")}_$page"
+        root.addView(text("Holden $value · ${ShedEngineScope.title(value,selectedEngine()) ?: "engine unselected"}\n${ShedSystemScope.title(selectedSystem())}",12f).apply { tag="manual_reference_strip" })
         root.addView(text("REFERENCE ONLY · "+doc.getString("source"),12f))
         root.addView(text("Check this chapter's actual model, series, engine and equipment. A pack/model match is not procedure applicability.",12f))
+        val carId=intent.getStringExtra("car_id");val sessionId=intent.getStringExtra("diagnostic_session")
+        val bookmarkButton=button(if(sessionId==null) "Bookmark: save a diagnostic session first" else "Bookmark this PDF page") {
+            require(carId!=null && sessionId!=null) { "Save a private session in code lookup, then reopen this manual page." }
+            val sessions=ShedSessionStore(this);val session=sessions.get(carId,sessionId) ?: error("Saved session could not be read.")
+            require(session.packId==ShedPackSelection.modelId(value) && session.engine==selectedEngine() && session.system==selectedSystem()) { "Session reference changed. No bookmark was added." }
+            require(ShedEngineScope(index!!).allows(doc.getString("id"),session.engine) && ShedEngineScope(index!!).allowsSystem(doc.getString("id"),session.system)) { "This is not a confirmed-family chapter for the session. No bookmark was added." }
+            require(page in 1..doc.getInt("pages") && store.modelFolder(value)!=null)
+            val exists=session.bookmarks.any { it.document==doc.getString("id") && it.page==page && it.sha256==doc.getString("sha256") }
+            if(!exists) sessions.save(carId,session.copy(updated=maxOf(System.currentTimeMillis(),session.created),bookmarks=session.bookmarks+
+                ShedBookmark(document=doc.getString("id"),page=page,sha256=doc.getString("sha256"),label=doc.getString("title").take(100))))
+            message(if(exists) "This page is already bookmarked in the session." else "Exact page bookmarked privately.")
+        }.apply { tag="manual_bookmark_page";isEnabled=false }
+        root.addView(bookmarkButton)
         val image=ShedPageView(this);pageView=image;root.addView(image,LinearLayout.LayoutParams(-1,0,1f))
         val controls=LinearLayout(this)
         fun control(label:String,action:()->Unit) { controls.addView(button(label,action),LinearLayout.LayoutParams(0,dp(48),1f)) }
@@ -374,7 +402,9 @@ class ShedModelActivity: Activity() {
                     }
                 } }
             }
-            runOnUiThread { rendered.fold({ bitmap -> if(token==generation && !isFinishing && !isDestroyed) image.replace(bitmap) else bitmap.recycle() },{ if(token==generation) message(it.message ?: "Could not render this page.") }) }
+            runOnUiThread { rendered.fold({ bitmap -> if(token==generation && !isFinishing && !isDestroyed) {
+                image.replace(bitmap);bookmarkButton.isEnabled=sessionId!=null
+            } else bitmap.recycle() },{ if(token==generation) message(it.message ?: "Could not render this page.") }) }
         }
     }
     @Deprecated("Legacy Android navigation")

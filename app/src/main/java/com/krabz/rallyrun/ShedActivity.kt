@@ -23,6 +23,7 @@ class ShedActivity: Activity() {
     private val look get()=Appearance(this)
     private val store by lazy { ShedStore(this) }
     private val personal by lazy { PersonalStore(this) }
+    private val sessionStore by lazy { ShedSessionStore(this) }
     private val packRoot get()=File(noBackupFilesDir,"shed-packs")
     private val worker=Executors.newSingleThreadExecutor()
     private lateinit var catalog: JSONObject
@@ -35,6 +36,7 @@ class ShedActivity: Activity() {
     private var input=""
     private var screen="home"
     private var lastCode=""
+    private var sessionId:String?=null
     private var pageView: ShedPageView?=null
     private var generation=0
     private var importing=false
@@ -62,6 +64,13 @@ class ShedActivity: Activity() {
                 addView(text(title,23f),LinearLayout.LayoutParams(0,-2,1f))
                 addView(button("Back",back),LinearLayout.LayoutParams(dp(78),-2))
             })
+            val active=runCatching { activePack() }.getOrNull()
+            if(active!=null && selected!=null) addView(text("${car()?.title.orEmpty().take(32)} · Holden ${active.model}\n"+
+                (ShedEngineScope.title(active.model,engine(active)) ?: "Choose engine")+" · "+ShedSystemScope.title(system(active)),13f).apply {
+                tag="shed_reference_strip";minHeight=dp(48);setPadding(dp(8),dp(6),dp(8),dp(6));setBackgroundColor(look.surface)
+                setTextIsSelectable(false);isFocusable=true;isClickable=true;contentDescription="Selected reference. Tap to change engine or system. $text"
+                setOnClickListener { safely { referencePicker() } }
+            })
         }
     }
     private fun display(root: LinearLayout,body: LinearLayout) {
@@ -71,6 +80,7 @@ class ShedActivity: Activity() {
     private fun car()=personal.read().cars.firstOrNull { it.id==selected }
     private fun details()=selected?.let { store.read(it) } ?: ShedDetails()
     private fun activePack()=ShedPackSelection.resolve(store.activePackId(),store.installedPacks())
+    private fun system(active:ShedInstalledPack?=activePack())=active?.let { store.system(selected,it.model) } ?: ShedSystemScope.ALL
     private fun engine(active:ShedInstalledPack?=activePack()):String? = active?.let {
         if(it.legacy) ShedEngineScope.NA else store.engine(selected,it.model)
     }
@@ -82,12 +92,12 @@ class ShedActivity: Activity() {
         }
     }
     private fun scopedEntries(register:ShedManualRegister,code:String)=register.entries(code).filter {
-        engineScope()?.allows(it,engine())==true
+        engineScope()?.allows(it,engine())==true && ShedSystemScope.allows(system(),it)
     }
     private fun scopedPages(library:ShedCodeIndex,code:String)=library.pages(code).filter {
-        engineScope()?.allows(it.document,engine())==true
+        engineScope()?.allows(it.document,engine())==true && engineScope()?.allowsSystem(it.document,system())==true
     }
-    private fun hasV6Map()=ShedPackSelection.hasCodeMap(activePack()) && engine()==ShedEngineScope.NA
+    private fun hasV6Map()=ShedPackSelection.hasCodeMap(activePack()) && engine()==ShedEngineScope.NA && system() in listOf(ShedSystemScope.ALL,ShedSystemScope.POWERTRAIN)
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         try {
@@ -99,6 +109,7 @@ class ShedActivity: Activity() {
             val vx=assets.open("shed/model-vx.json").bufferedReader().use { JSONObject(it.readText()) }
             diagnosticSources=ShedDiagnosticSources(catalog,vx)
             selected=saved?.getString("car") ?: store.selectedCar();input=saved?.getString("codes").orEmpty()
+            sessionId=saved?.getString("session_id")
             home()
         } catch(e: Exception) {
             val body=column();body.addView(text("Diagnostic data couldn't be read. Your Garage and private saved data were not replaced."))
@@ -123,7 +134,7 @@ class ShedActivity: Activity() {
         spinner.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
             override fun onItemSelected(parent: AdapterView<*>?,view: View?,position: Int,id: Long) {
-                if(selected!=cars[position].id) { selected=cars[position].id;store.selectCar(selected!!);input="";home() }
+                if(selected!=cars[position].id) { selected=cars[position].id;store.selectCar(selected!!);input="";sessionId=null;home() }
             }
         }
         val c=car()!!;val d=details();val fields=ShedRules.effective(c,d);val match=ShedRules.match(fields)
@@ -140,9 +151,11 @@ class ShedActivity: Activity() {
         body.addView(button("Private diagnostic details · add / review") { editDetails() })
         body.addView(text("These supplements, optional VIN, codes and observations stay on this phone. They are not copied into Garage sharing, Friends, cloud records or publication previews. Existing shares are unchanged. Don't paste private identifiers into shared stories/mods.",12f,true))
         body.addView(button("Model packs") { modelPacks() })
+        body.addView(button("Saved diagnostic sessions · private") { savedSessions() }.apply { tag="shed_sessions" })
         if(active!=null) {
             body.addView(text("Engine: "+(ShedEngineScope.title(active.model,engine(active)) ?: "Choose an engine"),18f).apply { tag="active_engine_heading" })
             if(!active.legacy) body.addView(button("Choose / change engine") { modelPacks(active.model,true) }.apply { tag="shed_change_engine" })
+            body.addView(button("Choose system · ${ShedSystemScope.title(system(active))}") { referencePicker() }.apply { tag="shed_change_system" })
         }
         body.addView(text("Active pack",17f))
         val installed=store.installedPacks()
@@ -159,7 +172,7 @@ class ShedActivity: Activity() {
             override fun onNothingSelected(parent:AdapterView<*>?) {}
             override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) {
                 if(position>0 && installed[position-1].id!=store.activePackId()) safely {
-                    store.selectActivePack(installed[position-1].id);home()
+                    store.selectActivePack(installed[position-1].id);sessionId=null;home()
                 }
             }
         }
@@ -221,6 +234,86 @@ class ShedActivity: Activity() {
         })
         body.addView(button("Skip · keep existing details") { home() });display(root,body)
     }
+    private fun referencePicker() {
+        val active=activePack() ?: error("Select an installed pack first.")
+        val carId=selected ?: error("Select your Garage car first.")
+        val previous=if(screen=="results") "results" else "home"
+        screen="reference";val root=root("Vehicle & system") { if(previous=="results") results() else home() };val body=column()
+        body.addView(text("The actual reporting module matters. Unknown? Keep All systems and read each entry's module context. No DTC prefix is used to guess a module.",14f,true))
+        val selector=Spinner(this).apply {
+            tag="shed_system_selector";adapter=ArrayAdapter(this@ShedActivity,android.R.layout.simple_spinner_dropdown_item,ShedSystemScope.choices.map { it.second })
+            setSelection(ShedSystemScope.choices.indexOfFirst { it.first==system(active) })
+        }
+        body.addView(selector)
+        body.addView(button("Apply system") {
+            store.selectSystem(carId,active.model,ShedSystemScope.choices[selector.selectedItemPosition].first)
+            if(previous=="results") results() else home()
+        }.apply { tag="shed_system_apply" })
+        if(!active.legacy) body.addView(button("Change engine / model reference") { modelPacks(active.model,true) })
+        body.addView(text("This only filters references. It does not confirm fitted equipment, calibration, series or procedure applicability.",13f,true))
+        display(root,body)
+    }
+    private fun currentSession():ShedSession? {
+        val carId=selected ?: return null;val id=sessionId ?: return null;val active=activePack() ?: return null
+        return sessionStore.get(carId,id)?.takeIf { it.packId==active.id && it.model==active.model && it.engine==engine(active) && it.system==system(active) }
+    }
+    private fun saveSession() {
+        val carId=selected ?: error("Choose your Garage car first.")
+        val active=activePack() ?: error("Select an installed reference first.")
+        val chosen=engine(active) ?: error("Choose your engine before saving a diagnostic session.")
+        val old=currentSession();screen="session_edit"
+        val root=root("Private diagnostic session") { results() };val body=column()
+        body.addView(text("Stored only on this phone. No automatic sharing, deletion or expiry. Changing reference family creates a new session instead of relabelling old bookmarks.",14f,true))
+        val title=EditText(this).apply { tag="session_title";setText(old?.title ?: (ShedCodeQuery.codes(input).take(3).joinToString(", ").ifBlank { "Diagnostic notes" }));setTextColor(look.text);filters=arrayOf(InputFilter.LengthFilter(120));hint="Session name" }
+        body.addView(text("Session name"));body.addView(title)
+        body.addView(text("Symptoms & observations · private"))
+        val notes=EditText(this).apply { tag="session_notes";setText(old?.observations.orEmpty());setTextColor(look.text);minLines=4;gravity=Gravity.TOP;inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE;filters=arrayOf(InputFilter.LengthFilter(12000)) }
+        body.addView(notes)
+        body.addView(text("Codes and selected vehicle/engine/system are saved with these notes. Bookmarks retain exact source identity and PDF page.",13f,true))
+        body.addView(button(if(old==null) "Save new session" else "Save session changes") {
+            require(activePack()==active && engine(active)==chosen) { "Reference changed. Reopen the session editor." }
+            val now=maxOf(System.currentTimeMillis(),old?.created ?: 1L)
+            val value=if(old!=null) old.copy(title=title.text.toString().trim(),codes=input,observations=notes.text.toString(),updated=now)
+                else ShedSession(title=title.text.toString().trim(),model=active.model,packId=active.id,engine=chosen,system=system(active),codes=input,observations=notes.text.toString(),created=now)
+            sessionStore.save(carId,value);sessionId=value.id
+            message("Saved privately on this phone.");results()
+        }.apply { tag="session_save" })
+        body.addView(button("Cancel · keep saved sessions unchanged") { results() })
+        display(root,body)
+    }
+    private fun savedSessions(offset:Int=0) {
+        val carId=selected ?: error("Choose your Garage car first.")
+        val sessions=sessionStore.read(carId).sortedByDescending { it.updated }
+        screen="sessions";val root=root("Saved sessions · private") { home() };val body=column()
+        body.addView(text("${car()?.title.orEmpty()} · ${sessions.size}/20 saved sessions. Only this phone; not part of Garage sharing or Ring.",14f,true))
+        if(sessions.isEmpty()) body.addView(text("Look up codes, then choose Save diagnostic session to keep symptoms, notes and exact-page bookmarks."))
+        for(value in sessions.drop(offset).take(5)) {
+            body.addView(text(value.title,21f));body.addView(text("Holden ${value.model} · ${ShedEngineScope.title(value.model,value.engine)}\n${ShedSystemScope.title(value.system)} · ${value.bookmarks.size} bookmarks",13f,true))
+            body.addView(button("Open session · ${value.title}") {
+                val pack=ShedPackSelection.resolve(value.packId,store.installedPacks()) ?: error("This session's manual pack is not installed. Install that exact model; no other pack is substituted.")
+                require(pack.model==value.model)
+                store.selectEngine(carId,value.model,value.engine);store.selectSystem(carId,value.model,value.system);store.selectActivePack(value.packId)
+                sessionId=value.id;input=value.codes;resultOffset=0;results()
+            }.apply { tag="session_open_${value.id}" })
+        }
+        if(offset>0) body.addView(button("Previous sessions") { savedSessions(offset-5) })
+        if(offset+5<sessions.size) body.addView(button("Next sessions") { savedSessions(offset+5) })
+        display(root,body)
+    }
+    private fun bookmarks() {
+        val value=currentSession() ?: error("Open or save a session for this reference first.")
+        val active=activePack() ?: return
+        screen="bookmarks";val root=root("Session bookmarks") { results() };val body=column()
+        body.addView(text(value.title,21f));body.addView(text("Exact source pages, not instructions to perform a repair. Source identity and selection are checked again when opening. Bookmarks use the full-model PDF reader; legacy-preview PDFs are not supported.",13f,true))
+        if(value.bookmarks.isEmpty()) body.addView(text("Open a factory PDF and tap Bookmark page to save its current page to this session."))
+        for(mark in value.bookmarks) body.addView(button("${mark.label} · PDF ${mark.page}") {
+            startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected)
+                .putExtra("pack_model",active.model).putExtra("source_pack_id",active.id).putExtra("source_engine",engine(active))
+                .putExtra("source_system",system(active)).putExtra("source_kind","bookmark").putExtra("source_document",mark.document)
+                .putExtra("source_page",mark.page).putExtra("diagnostic_session",value.id).putExtra("bookmark_id",mark.id))
+        }.apply { tag="bookmark_open_${mark.id}" })
+        display(root,body)
+    }
     private fun packs() {
         screen="packs";val root=root("Manual packs") { home() };val body=column()
         body.addView(button("Model packs") { modelPacks() })
@@ -241,6 +334,7 @@ class ShedActivity: Activity() {
         startActivityForResult(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected).apply {
             if(model!=null) putExtra("pack_model",model)
             putExtra("choose_engine",chooseEngine)
+            putExtra("diagnostic_session",currentSession()?.id)
         },83)
     }
     private fun choose(code: Int) {
@@ -297,7 +391,7 @@ class ShedActivity: Activity() {
     private fun warning(body: LinearLayout) {
         val c=car() ?: return;val d=details()
         val active=activePack()
-        body.addView(text("Active source: "+(active?.let { "Holden ${it.model} · "+(ShedEngineScope.title(it.model,engine(it)) ?: "engine not selected") } ?: "None"),17f).apply { tag="active_source_heading" })
+        body.addView(text("Active source: "+(active?.let { "Holden ${it.model} · "+(ShedEngineScope.title(it.model,engine(it)) ?: "engine not selected") } ?: "None"),13f,true).apply { tag="active_source_heading" })
         body.addView(text(if(hasV6Map() && d.confirmed && ShedRules.match(ShedRules.effective(c,d))=="candidate") "Candidate source family for ${c.title}. Exact calibration/bulletins remain unverified; read all precautions and conditions." else "REFERENCE ONLY · Check series, module and equipment. A code is not a failed-part verdict.",13f))
     }
     private fun codeIndex(active:ShedInstalledPack?):ShedCodeIndex? {
@@ -315,6 +409,10 @@ class ShedActivity: Activity() {
         screen="results";val root=root("Code lookup") { home() };val body=column();warning(body)
         val codes=ShedCodeQuery.codes(input)
         body.addView(text("MANUALS ONLY · Extracted source descriptions. Audit incomplete; not a validated repair path.",13f,true).apply { tag="manual_code_scope" })
+        if(active!=null && engine(active)!=null) {
+            body.addView(button(if(currentSession()==null) "Save diagnostic session · private" else "Session notes · ${currentSession()!!.title}") { saveSession() }.apply { tag="lookup_save_session" })
+            if(currentSession()!=null) body.addView(button("Bookmarked manual pages · ${currentSession()!!.bookmarks.size}") { bookmarks() }.apply { tag="lookup_bookmarks" })
+        }
         if(active!=null && !active.legacy) body.addView(button(if(engine(active)==null) "Choose engine to narrow results" else "Change engine") { modelPacks(active.model,true) }.apply { tag="lookup_change_engine" })
         val coverage=text(when {
             library!=null && register!=null -> "${active!!.title}: ${library.documentsScanned} PDFs / ${library.pagesScanned} pages text-indexed for mentions only. ${register.codes.size} extracted code/slot entries across ${register.entryCount} source contexts; ${register.tablePages} detected table pages. ${register.rowsWithoutHeading} extracted table rows have no matched heading. ${library.pagesScanned-library.textPages} pages lack substantial text. Table detection, context and procedure reconciliation still need review; these counts do not establish complete coverage. No other pack is substituted."
@@ -330,7 +428,7 @@ class ShedActivity: Activity() {
         for(code in codes.drop(resultOffset).take(5)) {
             body.addView(text(code,24f))
             val entries=register?.let { scopedEntries(it,code) }.orEmpty()
-            body.addView(text(if(entries.isEmpty()) "No verified manual-register description available for this selection. This does not invalidate the code, mean no fault, or justify using an outside definition. Review the actual module's manual." else
+            body.addView(text(if(entries.isEmpty()) "Not found in this selected manual register. Check the engine, reporting module and exact code." else
                 entries.map { it.description }.distinct().take(6).joinToString("\n")).apply { tag="code_meaning_$code" })
             if(entries.isNotEmpty()) {
                 body.addView(text("${entries.size} source ${if(entries.size==1) "entry" else "entries"} · selected engine / shared systems · check module",12f,true))
@@ -343,6 +441,7 @@ class ShedActivity: Activity() {
             val more=column().apply { visibility=View.GONE }
             body.addView(CheckBox(this).apply { text="Source details & text mentions";setTextColor(look.muted);minHeight=dp(48);tag="code_details_$code";setOnCheckedChangeListener { _,checked -> more.visibility=if(checked) View.VISIBLE else View.GONE } })
             if(entries.isNotEmpty()) more.addView(button("Source descriptions, contexts & exact pages") { manualEntries(code,0) })
+            else more.addView(text("No entry was established for this vehicle/engine/system selection. This does not prove the code is invalid or that no fault exists. Another engine, module or outside dictionary is never used as a substitute.",13f,true))
             if(hasV6Map() && procedures.has(code)) {
                 val p=procedures.getJSONObject(code)
                 more.addView(button(if(p.getBoolean("reviewed")) "Reviewed V6 source links" else "V6 source links · repair links not reviewed") { procedure(code) }.apply { tag="reviewed_code_$code" })
@@ -375,7 +474,7 @@ class ShedActivity: Activity() {
     private fun manualRegister(offset:Int,tableIndex:Int?=null) {
         val register=manualRegister(activePack()) ?: error("Choose an installed full manual pack.")
         val table=tableIndex?.let { register.tables[it] }
-        val sourceRows=table?.let { register.tableEntries(it).filter { row -> engineScope()?.allows(row,engine())==true } }
+        val sourceRows=table?.let { register.tableEntries(it).filter { row -> engineScope()?.allows(row,engine())==true && ShedSystemScope.allows(system(),row) } }
         val codes=sourceRows?.map { it.code } ?: register.codes.filter { scopedEntries(register,it).isNotEmpty() }
         require(offset==0 || offset in codes.indices)
         screen="manual_register";val root=root("Manual code register") { results() };val body=column();warning(body)
@@ -399,7 +498,7 @@ class ShedActivity: Activity() {
     }
     private fun manualTables(offset:Int) {
         val register=manualRegister(activePack()) ?: error("Choose an installed full manual pack.")
-        val indices=register.tables.indices.filter { i -> register.tableEntries(register.tables[i]).any { engineScope()?.allows(it,engine())==true } }
+        val indices=register.tables.indices.filter { i -> register.tableEntries(register.tables[i]).any { engineScope()?.allows(it,engine())==true && ShedSystemScope.allows(system(),it) } }
         require(offset==0 || offset in indices.indices)
         screen="manual_tables";val root=root("Detected source tables") { manualRegister(0) };val body=column();warning(body)
         body.addView(text("AUDIT INCOMPLETE · ${indices.size} detected table pages with selected-engine/shared entries; not proof every manual table has been found. Original PDF tables can contain additional variants. Check the actual row and conditions.",14f,true))
@@ -438,6 +537,7 @@ class ShedActivity: Activity() {
         startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected)
             .putExtra("pack_model",active.model).putExtra("source_pack_id",active.id)
             .putExtra("source_engine",engine(active))
+            .putExtra("source_system",system(active)).putExtra("diagnostic_session",currentSession()?.id)
             .putExtra("source_kind","manual_entry").putExtra("source_document",document).putExtra("source_page",page))
     }
     private fun codeSources(code:String,offset:Int) {
@@ -455,6 +555,7 @@ class ShedActivity: Activity() {
                 startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected)
                     .putExtra("pack_model",active.model).putExtra("source_pack_id",active.id)
                     .putExtra("source_engine",engine(active))
+                    .putExtra("source_system",system(active)).putExtra("diagnostic_session",currentSession()?.id)
                     .putExtra("source_document",hit.document).putExtra("source_page",hit.page))
             }.apply { tag="code_page_${hit.document}_${hit.page}" })
         }
@@ -537,7 +638,7 @@ class ShedActivity: Activity() {
         }
     }
     @Deprecated("Legacy Android navigation")
-    override fun onBackPressed() { safely { when(screen) { "home" -> finish();"viewer" -> if(lastCode.isNotBlank()) procedure(lastCode) else sources();"procedure","code_sources","manual_entries","manual_register" -> results();"manual_tables" -> manualRegister(0);else -> home() } } }
-    override fun onSaveInstanceState(outState: Bundle) { outState.putString("car",selected);outState.putString("codes",input);super.onSaveInstanceState(outState) }
+    override fun onBackPressed() { safely { when(screen) { "home" -> finish();"viewer" -> if(lastCode.isNotBlank()) procedure(lastCode) else sources();"procedure","code_sources","manual_entries","manual_register","session_edit","bookmarks" -> results();"manual_tables" -> manualRegister(0);else -> home() } } }
+    override fun onSaveInstanceState(outState: Bundle) { outState.putString("car",selected);outState.putString("codes",input);outState.putString("session_id",sessionId);outState.putString("screen",screen);super.onSaveInstanceState(outState) }
     override fun onDestroy() { generation++;prompt?.dismiss();pageView?.release();worker.shutdownNow();super.onDestroy() }
 }

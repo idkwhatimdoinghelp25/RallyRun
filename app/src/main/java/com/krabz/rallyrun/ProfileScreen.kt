@@ -134,6 +134,7 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
         val root=page("Your car") { garage() };val body=column()
         body.addView(picture(c.cover,"YOUR BUILD",220));body.addView(text(c.title,30f))
         body.addView(button("Edit car · details, cover & media") { editCar(c) })
+        body.addView(button("Decode VIN · review vehicle setup") { editCar(c,true) }.apply { tag="garage_decode_vin" })
         body.addView(button("Sh!tbox Shed · this car") { ShedStore(host).selectCar(c.id);host.startActivity(Intent(host,ShedActivity::class.java)) })
         for ((key,label) in GarageFields.labels) c.fields[key]?.takeIf { it.isNotBlank() }?.let { value ->
             body.addView(text(label,12f,true).apply { setPadding(0,dp(18),0,dp(2)) });body.addView(text(value,16f))
@@ -201,7 +202,7 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
             })
         }
     }
-    private fun editCar(original: GarageCar?) {
+    private fun editCar(original: GarageCar?,decodeVin:Boolean=false) {
         val draft=original ?: GarageCar(UUID.randomUUID().toString());var saved=original != null
         editDialog(if (saved) "Edit car" else "Add a car") { body,dialog ->
             body.addView(text("Nothing is required—not a VIN, a year, or even a formal model name. Blank fields won't appear on the car's page.",15f,true))
@@ -219,18 +220,20 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
             body.addView(button("Link photos / videos · ${draft.memories.size}/${PersonalEdits.MAX_MEDIA}") { if (save()) { dialog.dismiss();chooseMedia(PersonalMedia.CAR_MEMORIES,draft.id) } })
             body.addView(text("Text saves before opening the picker. Original media is linked, not copied or deleted. Back closes without saving unsaved text.",12f,true))
             val extras=column().apply { visibility=View.GONE }
-            body.addView(button("Decode VIN · review before autofill") {
+            fun openDecoder() {
                 vinDecoder?.dismiss()
                 vinDecoder=GarageVinDialog(host,inputs.mapValues { it.value.text.toString() }) { reviewed ->
                     reviewed.forEach { (key,value) -> inputs[key]?.setText(value) }
                     extras.visibility=View.VISIBLE
                     Toast.makeText(host,"Selected details applied to this draft. Review, then Save car details.",Toast.LENGTH_LONG).show()
                 }.apply { show() }
-            })
+            }
+            body.addView(button("Decode VIN · review before autofill") { openDecoder() })
             body.addView(button("Optional spec sheet · show / hide") { extras.visibility=if (extras.visibility==View.VISIBLE) View.GONE else View.VISIBLE })
             for ((key,label) in GarageFields.labels) if (key !in listOf("info","mods")) inputs[key]=field(extras,label,draft.fields[key].orEmpty(),GarageFields.limit(key))
             extras.addView(button("Save car details") { if (save()) { dialog.dismiss();car(draft.id) } })
             body.addView(extras)
+            if(decodeVin) body.post { if(dialog.isShowing) openDecoder() }
             if (draft.cover.isNotBlank()) body.addView(button("Remove cover link…") {
                 confirmUnlink("Remove this car's cover?") { if (save() && safely { store.car(draft.id) { it.copy(cover="") } }) { dialog.dismiss();car(draft.id) } }
             })

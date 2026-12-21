@@ -78,7 +78,31 @@ def main():
             'draft':True,'prerelease':True,'make_latest':'false',
             'body':f'''Debug channel only. Main and its releases are unchanged.
 
-## New in v0.38: model then engine; focused diagnostic results
+## New in v0.39: selected reference, private sessions and direct VIN review
+
+A fixed Shed strip keeps the selected Garage car, model, engine and system in
+view. Tap it to filter by reporting system, or leave All systems when unknown.
+Missing manual entries have a short message; extra context stays expandable.
+
+Save named diagnostic sessions with code input and symptom/observation notes,
+then reopen them from the Shed. The full-model PDF reader can bookmark exact
+pages into the open session. Bookmarks retain document SHA-256/page identity;
+stale model/engine/system or changed sources cannot silently substitute another
+reference. Sessions are private on this phone, separate from Garage/Ring sharing,
+with no automatic expiry or deletion. Limits reject rather than evict old data.
+Legacy-preview PDFs do not yet support bookmarks. No source pack is redownloaded.
+
+Garage car pages now open Decode VIN directly, still into an unsaved draft with
+field-by-field review and an explicit Save car step. No automatic Garage edit.
+
+An automated, SHA-bound extraction reconciliation checked all 1,535 existing
+descriptions, 51 detected table pages and 2,143 heading links. All matched the
+cached source text/order; 288 table rows still have no heading match. This is
+not independent visual PDF review, full table discovery or a completed repair,
+cross-reference or applicability audit. The audit remains explicitly incomplete.
+Six more emulator checks are required by the release gate (46 total).
+
+## Previous v0.38: model then engine; focused diagnostic results
 
 Choose N/A V6, supercharged V6 or Gen III V8 under Model packs. VT also separates
 the original non-Gen III V8 family. The explicit choice is saved privately for

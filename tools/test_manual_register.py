@@ -68,6 +68,25 @@ class ManualAssetsTest(unittest.TestCase):
     def load(self, name):
         return json.loads((manual.ASSETS / name).read_text())
 
+    def test_automated_audit_report_is_bound_to_current_assets_and_does_not_claim_completion(self):
+        import hashlib
+        report=json.loads((ROOT / 'docs/MANUAL_AUDIT_REPORT.json').read_text())
+        self.assertEqual(report['audit_status'],'incomplete')
+        self.assertEqual(report['method'],'automated_cached_text_reconciliation')
+        self.assertEqual([r['model'] for r in report['models']],['VT','VX','VY'])
+        for record in report['models']:
+            model=record['model'].lower()
+            for kind in ['catalog','register']:
+                name=('model-' if kind=='catalog' else 'dtc-')+model+'.json'
+                self.assertEqual(record[kind+'_sha256'],hashlib.sha256((manual.ASSETS/name).read_bytes()).hexdigest())
+            data=self.load('dtc-'+model+'.json')
+            self.assertEqual(record['descriptions_quoted_on_source_page'],len(data['entries']))
+            self.assertEqual(record['heading_links_reconciled'],sum(len(r['heading_pages']) for r in data['entries']))
+            self.assertEqual(record['table_pages_reconciled'],len(data['tables']))
+            self.assertEqual(record['table_rows_without_procedure_heading'],sum(r['evidence']=='table' and not r['heading_pages'] for r in data['entries']))
+            self.assertEqual(sum(t['rows'] for t in record['detected_tables']),sum(len(t['codes']) for t in data['tables']))
+            self.assertTrue(all(t['applicability_review']=='pending' for t in record['detected_tables']))
+
     def test_every_detected_table_row_has_an_entry_and_every_page_is_in_its_pdf(self):
         from collections import Counter
         for model in ['vt', 'vx', 'vy']:

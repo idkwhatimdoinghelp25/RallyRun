@@ -1,0 +1,458 @@
+{
+  "schema": 1,
+  "audit_status": "incomplete",
+  "method": "automated_cached_text_reconciliation",
+  "limitations": [
+    "Not independent PDF/image or OCR verification",
+    "No complete-table-discovery claim",
+    "No human applicability, procedure, cross-reference or safety audit"
+  ],
+  "models": [
+    {
+      "model": "VT",
+      "catalog_sha256": "ffc80296c6ed86d754a999801476d005bb15d30a095bed43cc04dae50ea9df5f",
+      "register_sha256": "6cee5ff1dce67ce35a4dfac4b01b80d27d5d30cb2ae60edfa8046294b85bce70",
+      "source_documents_checked": 14,
+      "table_pages_reconciled": 22,
+      "descriptions_quoted_on_source_page": 468,
+      "heading_links_reconciled": 489,
+      "table_rows_without_procedure_heading": 93,
+      "rows_with_unresolved_context_warning": 34,
+      "detected_tables": [
+        {
+          "source": "vtcomm1/12c.pdf",
+          "sha256": "eb7d5dfea34e9496e24bb3b6055beb6a0a0af7abf15202cf06c05e7f4fe758a9",
+          "pdf_page": 122,
+          "rows": 21,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/12j1a.pdf",
+          "sha256": "1ec339a7c9f390e9b0d29d81cd4d1812ae612e35a24742eae515bdc0bc9466f4",
+          "pdf_page": 94,
+          "rows": 5,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-12j2.pdf",
+          "sha256": "f5a6f8fde9c165e93d23fae92b0fefe49992b98f5e36d27ddd010128939e142c",
+          "pdf_page": 134,
+          "rows": 5,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-12j2.pdf",
+          "sha256": "f5a6f8fde9c165e93d23fae92b0fefe49992b98f5e36d27ddd010128939e142c",
+          "pdf_page": 135,
+          "rows": 4,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-12l.pdf",
+          "sha256": "5faa098bb2df35e4e24fe0602e9b24b87351afb1f1331971325164a4ebd0b4a4",
+          "pdf_page": 77,
+          "rows": 21,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-12l.pdf",
+          "sha256": "5faa098bb2df35e4e24fe0602e9b24b87351afb1f1331971325164a4ebd0b4a4",
+          "pdf_page": 78,
+          "rows": 30,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-12m.pdf",
+          "sha256": "47124217b9a76a8445e49f690a973e3726c964fe0b1af174d1e25d24340a6537",
+          "pdf_page": 59,
+          "rows": 18,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-2f.pdf",
+          "sha256": "848e94db2aab9d14d8892db5e8784a4d9a9b4381f37dfcbe85e7583e42fed499",
+          "pdf_page": 5,
+          "rows": 12,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-6c12a.pdf",
+          "sha256": "78e839bc858cad63cd86c3cf692db6f2c4709769c3ac8bbb95ba8a3ef7b043d7",
+          "pdf_page": 41,
+          "rows": 25,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-6c12a.pdf",
+          "sha256": "78e839bc858cad63cd86c3cf692db6f2c4709769c3ac8bbb95ba8a3ef7b043d7",
+          "pdf_page": 42,
+          "rows": 20,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-6c12a.pdf",
+          "sha256": "78e839bc858cad63cd86c3cf692db6f2c4709769c3ac8bbb95ba8a3ef7b043d7",
+          "pdf_page": 43,
+          "rows": 22,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-6c22a.pdf",
+          "sha256": "7cda5be8b865d774206630a06e8a06501abc85a8e0ebd7366e769ac75cfcbfed",
+          "pdf_page": 29,
+          "rows": 40,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm1/sect-6c22a.pdf",
+          "sha256": "7cda5be8b865d774206630a06e8a06501abc85a8e0ebd7366e769ac75cfcbfed",
+          "pdf_page": 30,
+          "rows": 21,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm2/electrical/sect12c.pdf",
+          "sha256": "81471e9285fb66d6c1d2c21b8deb311c9d1c106ee1bfd98cf414205a77df9573",
+          "pdf_page": 83,
+          "rows": 24,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm2/electrical/sect12j1.pdf",
+          "sha256": "34cbcbfebeb8d4c7acf15f77f9ba785ae9a7a5eea320edde8acc2604a610d60b",
+          "pdf_page": 54,
+          "rows": 5,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm2/electrical/sect12j2.pdf",
+          "sha256": "2e7ee68230ecba06ee8c95d1bcfbd8499913546f04bade2abc6b461f72321859",
+          "pdf_page": 72,
+          "rows": 9,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm2/electrical/sect12l.pdf",
+          "sha256": "51278676fc434a9bca9a3254bdb80c1cd1e0e63a84d00a0713040358855a772e",
+          "pdf_page": 49,
+          "rows": 34,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm2/engine/sect6c32a1.pdf",
+          "sha256": "64ecf51808436930c87e423287ef9fc934b853155f5e37a54a2f4d86ae471fe2",
+          "pdf_page": 54,
+          "rows": 56,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm2/engine/sect6c32a1.pdf",
+          "sha256": "64ecf51808436930c87e423287ef9fc934b853155f5e37a54a2f4d86ae471fe2",
+          "pdf_page": 55,
+          "rows": 19,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm2/engine/sect6c32a1.pdf",
+          "sha256": "64ecf51808436930c87e423287ef9fc934b853155f5e37a54a2f4d86ae471fe2",
+          "pdf_page": 56,
+          "rows": 4,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm2/engine/sect6c32a1.pdf",
+          "sha256": "64ecf51808436930c87e423287ef9fc934b853155f5e37a54a2f4d86ae471fe2",
+          "pdf_page": 57,
+          "rows": 16,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vtcomm2/engine/sect6c32a1.pdf",
+          "sha256": "64ecf51808436930c87e423287ef9fc934b853155f5e37a54a2f4d86ae471fe2",
+          "pdf_page": 58,
+          "rows": 5,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        }
+      ]
+    },
+    {
+      "model": "VX",
+      "catalog_sha256": "1d4f76c666117e7e33e335d1287aeb3d10047d9be306bcaa3b3ff0295f3bb9eb",
+      "register_sha256": "6c716e94d64987425e4d30f9350a393900a59867594e4f6283aa3f76ea2c60ff",
+      "source_documents_checked": 5,
+      "descriptions_quoted_on_source_page": 401,
+      "heading_links_reconciled": 794,
+      "table_pages_reconciled": 10,
+      "table_rows_without_procedure_heading": 22,
+      "detected_tables": [
+        {
+          "source": "vxcomm/sect6sc/6c12aS-C.pdf",
+          "sha256": "9f07c1d31a9e120bcd6fea6bb878443741f9b26b625778a8faf5a1bb467f5928",
+          "pdf_page": 25,
+          "rows": 51,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vxcomm/sect6sc/6c12aS-C.pdf",
+          "sha256": "9f07c1d31a9e120bcd6fea6bb878443741f9b26b625778a8faf5a1bb467f5928",
+          "pdf_page": 26,
+          "rows": 8,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vxcomm/sect6v6/6c12a.pdf",
+          "sha256": "8907257f49893037c893c29305aaa2405df4f6ba77bad728811280ffbad04e1c",
+          "pdf_page": 27,
+          "rows": 39,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vxcomm/sect6v6/6c12a.pdf",
+          "sha256": "8907257f49893037c893c29305aaa2405df4f6ba77bad728811280ffbad04e1c",
+          "pdf_page": 28,
+          "rows": 24,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vxcomm/sect6v8/6c3-1.pdf",
+          "sha256": "6f0665325e698ee80d8c27ea3b8ce187a8b1a66d5247ae0ce12b1f86870a4f30",
+          "pdf_page": 20,
+          "rows": 24,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vxcomm/sect6v8/6c3-2a.pdf",
+          "sha256": "03c89a29ddf7dbf151c8b26a2ee017de28735a4158bf5217e71e8cfe66bd4309",
+          "pdf_page": 45,
+          "rows": 56,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vxcomm/sect6v8/6c3-2a.pdf",
+          "sha256": "03c89a29ddf7dbf151c8b26a2ee017de28735a4158bf5217e71e8cfe66bd4309",
+          "pdf_page": 46,
+          "rows": 20,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vxcomm/sect6v8/6c3-2a.pdf",
+          "sha256": "03c89a29ddf7dbf151c8b26a2ee017de28735a4158bf5217e71e8cfe66bd4309",
+          "pdf_page": 47,
+          "rows": 4,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vxcomm/sect6v8/6c3-2a.pdf",
+          "sha256": "03c89a29ddf7dbf151c8b26a2ee017de28735a4158bf5217e71e8cfe66bd4309",
+          "pdf_page": 48,
+          "rows": 16,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "vxcomm/sect6v8/6c3-2a.pdf",
+          "sha256": "03c89a29ddf7dbf151c8b26a2ee017de28735a4158bf5217e71e8cfe66bd4309",
+          "pdf_page": 49,
+          "rows": 5,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        }
+      ]
+    },
+    {
+      "model": "VY",
+      "catalog_sha256": "19666a92aa9aa489821186e55b85f07a6e59bcf4640f1fbace401d569370d36b",
+      "register_sha256": "9c8b28c86a1e2fea6a8e3fbb1cc4a0d5b221897c0ce317cc078677ad4d04ade7",
+      "source_documents_checked": 13,
+      "descriptions_quoted_on_source_page": 666,
+      "heading_links_reconciled": 860,
+      "table_pages_reconciled": 19,
+      "table_rows_without_procedure_heading": 173,
+      "rows_with_unresolved_context_warning": 36,
+      "detected_tables": [
+        {
+          "source": "VY COMMODORE/SECTION 12/VY12J.pdf",
+          "sha256": "b9ad1621341361459005cfd0c6efe5e9117187a01530934d6eec3925a51b0ba0",
+          "pdf_page": 133,
+          "rows": 13,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 12/VY12J.pdf",
+          "sha256": "b9ad1621341361459005cfd0c6efe5e9117187a01530934d6eec3925a51b0ba0",
+          "pdf_page": 134,
+          "rows": 5,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 2/VY2F.pdf",
+          "sha256": "dad5d3fa40927dc20c10e393a0f77f7d02f6dbeb7c6ea76338288fce50979c10",
+          "pdf_page": 6,
+          "rows": 22,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 5/VY5B.pdf",
+          "sha256": "84ada9b145017126350734a693d4b07ac563db24ff6a5fd02cc48e43c915c6a8",
+          "pdf_page": 83,
+          "rows": 21,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 5/VY5B.pdf",
+          "sha256": "84ada9b145017126350734a693d4b07ac563db24ff6a5fd02cc48e43c915c6a8",
+          "pdf_page": 84,
+          "rows": 36,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 6/VY6C12A.pdf",
+          "sha256": "3a1939ad42ea03da5ca0dec126d65c09d30c713613e20e7518b6ae9df46794d9",
+          "pdf_page": 28,
+          "rows": 43,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 6/VY6C12A.pdf",
+          "sha256": "3a1939ad42ea03da5ca0dec126d65c09d30c713613e20e7518b6ae9df46794d9",
+          "pdf_page": 29,
+          "rows": 22,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 6/VY6C2-2ASC.pdf",
+          "sha256": "b90953e31215a2b78bc4e08fa4eb1c5959c4100c6ed7a0b6d4b2bcaa69730c2a",
+          "pdf_page": 26,
+          "rows": 43,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 6/VY6C2-2ASC.pdf",
+          "sha256": "b90953e31215a2b78bc4e08fa4eb1c5959c4100c6ed7a0b6d4b2bcaa69730c2a",
+          "pdf_page": 27,
+          "rows": 16,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 6/VY6C31.pdf",
+          "sha256": "311e7609c864cbea036b877c68b4fd797f5c968c60bb2b9e99c01d55f91267b4",
+          "pdf_page": 18,
+          "rows": 24,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 6/VY6C32A.pdf",
+          "sha256": "73bbcebf09b041141aaabfdf5f1aa844aa8b6554f8b260a0143c2589712238e2",
+          "pdf_page": 43,
+          "rows": 50,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 6/VY6C32A.pdf",
+          "sha256": "73bbcebf09b041141aaabfdf5f1aa844aa8b6554f8b260a0143c2589712238e2",
+          "pdf_page": 44,
+          "rows": 23,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 6/VY6C32A.pdf",
+          "sha256": "73bbcebf09b041141aaabfdf5f1aa844aa8b6554f8b260a0143c2589712238e2",
+          "pdf_page": 45,
+          "rows": 4,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "VY COMMODORE/SECTION 6/VY6C32A.pdf",
+          "sha256": "73bbcebf09b041141aaabfdf5f1aa844aa8b6554f8b260a0143c2589712238e2",
+          "pdf_page": 46,
+          "rows": 22,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "MY04 AWD WAGON/SECTION 6/04AW6C3-1.pdf",
+          "sha256": "b6fd51051838a3315edfab5c7a0475bc3457393dc2d851e9853b4daf8cf02261",
+          "pdf_page": 4,
+          "rows": 6,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "MY04 AWD WAGON/SECTION 6/04AW6C3-2A.pdf",
+          "sha256": "a66f71d23d0c9f9c215356d19845ca8b3b76d2420fcab331816814183be3ec9d",
+          "pdf_page": 3,
+          "rows": 40,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "MY04 AWD WAGON/SECTION 6/04AW6C3-2A.pdf",
+          "sha256": "a66f71d23d0c9f9c215356d19845ca8b3b76d2420fcab331816814183be3ec9d",
+          "pdf_page": 4,
+          "rows": 33,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "MY04 AWD WAGON/SECTION 6/04AW6C3-2A.pdf",
+          "sha256": "a66f71d23d0c9f9c215356d19845ca8b3b76d2420fcab331816814183be3ec9d",
+          "pdf_page": 5,
+          "rows": 6,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        },
+        {
+          "source": "MY04 AWD WAGON/SECTION 6/04AW6C3-2A.pdf",
+          "sha256": "a66f71d23d0c9f9c215356d19845ca8b3b76d2420fcab331816814183be3ec9d",
+          "pdf_page": 6,
+          "rows": 22,
+          "ordered_row_reconciliation": "pass",
+          "applicability_review": "pending"
+        }
+      ]
+    }
+  ]
+}

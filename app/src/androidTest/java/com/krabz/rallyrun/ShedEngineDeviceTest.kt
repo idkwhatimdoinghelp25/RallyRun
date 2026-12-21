@@ -72,7 +72,7 @@ class ShedEngineDeviceTest {
         val (store,car)=seed();assertNull(store.engine(car.id,"VX"))
         ActivityScenario.launch(ShedActivity::class.java).use { scenario -> scenario.onActivity { activity ->
             val root=lookup(activity,"P0117")
-            assertTrue(root.findViewWithTag<TextView>("code_meaning_P0117").text.contains("No verified manual-register description"))
+            assertTrue(root.findViewWithTag<TextView>("code_meaning_P0117").text.contains("Not found in this selected manual register"))
             assertNotNull(root.findViewWithTag<View>("lookup_change_engine"))
             assertNull(root.findViewWithTag<View>("manual_entries_P0117"))
             assertNull(root.findViewWithTag<View>("reviewed_code_P0117"))
@@ -90,18 +90,18 @@ class ShedEngineDeviceTest {
                 when(engine) {
                     ShedEngineScope.NA -> {
                         assertEquals("Engine Coolant Temperature Signal Voltage Low",meaning)
-                        assertTrue(numeric.contains("No verified manual-register description"))
+                        assertTrue(numeric.contains("Not found in this selected manual register"))
                         assertNotNull(root.findViewWithTag<View>("reviewed_code_P0117"))
                     }
                     ShedEngineScope.SC -> {
-                        assertTrue(meaning.contains("No verified manual-register description"))
+                        assertTrue(meaning.contains("Not found in this selected manual register"))
                         assertEquals("Theft Deterrent Signal Missing",numeric)
                         assertNull(root.findViewWithTag<View>("reviewed_code_P0117"))
                     }
                     else -> {
                         assertTrue(meaning.contains("ECT Sensor Circuit Low Voltage"))
                         assertFalse(meaning.contains("Engine Coolant Temperature Signal Voltage Low"))
-                        assertTrue(numeric.contains("No verified manual-register description"))
+                        assertTrue(numeric.contains("Not found in this selected manual register"))
                         assertNull(root.findViewWithTag<View>("reviewed_code_P0117"))
                     }
                 }

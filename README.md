@@ -1,3 +1,30 @@
+# v0.39.0 — private diagnostic workflow
+
+- A fixed vehicle/model/engine/system strip remains above the Shed's scrolling
+  content. Tap to choose a reporting system; All systems is explicit, not a
+  guessed module. Selected-system code rows, table browsing, mentions and
+  chapters do not fall back to another system or outside dictionary.
+- Save named diagnostic sessions with scanner input and symptom/observation
+  notes. Reopen them from the Shed with their original reference selection.
+  Full-model PDF pages can be bookmarked to the active saved session, retaining
+  exact document SHA-256 and page. Stale/changed references fail closed.
+  Legacy-preview PDFs do not yet support bookmarks.
+- Sessions and system choices are private per car on this phone, separate from
+  Garage/Ring publication. No automatic expiry, deletion or eviction; limits
+  reject new data rather than silently trimming existing sessions. Keep up to
+  20 sessions per car, 100 bookmarks per session and 12,000 observation characters.
+  There is no cloud sync or export in this increment.
+- Garage car pages have direct Decode VIN access, still through an unsaved
+  editor with explicit field review and Save car. Existing fields stay protected.
+- A reproducible automated audit reconciled 1,535 source descriptions, all 51
+  currently detected table pages in row order, and 2,143 heading links against
+  SHA-bound cached text. **Manual applicability/procedure audit is incomplete**;
+  288 table rows still lack matched headings. This is not visual PDF review or
+  proof all tables/conditions were discovered. See `docs/MANUAL_AUDIT_REPORT.json`.
+- Six additional emulator tests cover this increment (46 required total), along
+  with session/system unit tests and the existing privacy/upgrade gates. No
+  manual PDFs, pack identities, source rows or backend schema are changed.
+
 # v0.38.0 — choose the engine in Model packs
 
 - Model packs → Holden → VT / VX / VY → choose naturally aspirated V6,

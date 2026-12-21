@@ -36,7 +36,7 @@ class ShedDeviceTest {
                 assertTrue(result.findViewWithTag<android.widget.TextView>("pack_code_coverage").text.contains("No other pack"))
                 assertNull(result.findViewWithTag<View>("reviewed_code_P0101"))
                 assertNull(result.findViewWithTag<View>("code_sources_P0101"))
-                assertTrue(result.findViewWithTag<android.widget.TextView>("code_meaning_P0101").text.contains("No verified manual-register description"))
+                assertTrue(result.findViewWithTag<android.widget.TextView>("code_meaning_P0101").text.contains("Not found in this selected manual register"))
                 @Suppress("DEPRECATION")
                 activity.onBackPressed()
                 val selector=activity.findViewById<View>(android.R.id.content).findViewWithTag<android.widget.Spinner>("active_pack_selector")

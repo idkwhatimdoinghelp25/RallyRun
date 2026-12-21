@@ -37,7 +37,7 @@ class ShedCodeDeviceTest {
             ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     val result=lookup(activity,"P0300")
-                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("No verified manual-register description"))
+                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("Not found in this selected manual register"))
                     assertTrue(result.findViewWithTag<TextView>("manual_code_scope").text.contains("MANUALS ONLY"))
                     assertNull(result.findViewWithTag<View>("manual_entries_P0300"))
                     assertTrue(result.findViewWithTag<TextView>("factory_matches_P0300").text.contains("No exact P0300"))
@@ -75,7 +75,7 @@ class ShedCodeDeviceTest {
             scenario.onActivity { activity ->
                 val result=lookup(activity,"DTC 31, P1100")
                 assertTrue(result.findViewWithTag<TextView>("code_meaning_31").text.contains("Theft Deterrent Signal Missing"))
-                assertTrue(result.findViewWithTag<TextView>("code_meaning_P1100").text.contains("No verified manual-register description"))
+                assertTrue(result.findViewWithTag<TextView>("code_meaning_P1100").text.contains("Not found in this selected manual register"))
                 assertNotNull(result.findViewWithTag<View>("code_sources_31"))
                 assertNull(result.findViewWithTag<View>("reviewed_code_31"))
             }
@@ -90,7 +90,7 @@ class ShedCodeDeviceTest {
             ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     val result=lookup(activity,"P0300")
-                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("No verified manual-register description"))
+                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("Not found in this selected manual register"))
                     assertTrue(result.findViewWithTag<TextView>("pack_code_coverage").text.contains("No factory pack selected"))
                     assertEquals("missing-test-pack",store.activePackId())
                     assertNull(result.findViewWithTag<View>("code_sources_P0300"))
