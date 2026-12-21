@@ -53,7 +53,10 @@ class ShedModelActivity: Activity() {
             addView(LinearLayout(this@ShedModelActivity).apply {
                 gravity=Gravity.CENTER_VERTICAL
                 addView(text(title,22f),LinearLayout.LayoutParams(0,-2,1f))
-                addView(button("Back",back),LinearLayout.LayoutParams(dp(80),-2))
+                addView(button("Back") { if(downloadActive) downloadCancelled=true;back() },LinearLayout.LayoutParams(dp(80),-2))
+            })
+            if(downloadActive) addView(button("Cancel private download") {
+                downloadCancelled=true;message("Stopping download. Existing packs are unchanged; inactive staging files remain private.")
             })
         }
     }
@@ -183,6 +186,7 @@ class ShedModelActivity: Activity() {
         check(trip.active==null && trip.pending==null && !WalkingService.running && WalkingStore(this).read()==null) { "Finish and review your drive/walk first." }
         importing=true;downloadActive=true;downloadCancelled=false
         message("Downloading and verifying $value. Keep this screen open while parked…")
+        library()
         worker.execute {
             val outcome=runCatching {
                 val rows=readIndex(value).getJSONArray("documents")
@@ -195,9 +199,12 @@ class ShedModelActivity: Activity() {
             }
             runOnUiThread {
                 importing=false;downloadActive=false
-                if(!isFinishing && !isDestroyed && !downloadCancelled) outcome.fold(
-                    { message("$value verified and installed for offline reference.");safely { openModel(value) } },
-                    { message(it.message ?: "Private download failed. Existing packs were kept.") })
+                if(!isFinishing && !isDestroyed) {
+                    if(downloadCancelled) { message("Download stopped. Existing packs were kept.");safely { home() } }
+                    else outcome.fold(
+                        { message("$value verified and installed for offline reference.");safely { openModel(value) } },
+                        { message(it.message ?: "Private download failed. Existing packs were kept.");safely { openModel(value) } })
+                }
             }
         }
     }
@@ -238,7 +245,7 @@ class ShedModelActivity: Activity() {
         }
     }
     @Deprecated("Legacy Android navigation")
-    override fun onBackPressed() { safely { when { showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null -> home();else -> finish() } } }
+    override fun onBackPressed() { if(downloadActive) downloadCancelled=true;safely { when { showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null -> home();else -> finish() } } }
     override fun onSaveInstanceState(saved:Bundle) { saved.putString("pending_model",pendingModel);super.onSaveInstanceState(saved) }
     override fun onPause() { if(downloadActive) downloadCancelled=true;super.onPause() }
     override fun onDestroy() { generation++;pageView?.release();worker.shutdownNow();super.onDestroy() }

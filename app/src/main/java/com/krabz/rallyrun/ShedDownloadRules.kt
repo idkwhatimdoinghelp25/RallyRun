@@ -14,7 +14,7 @@ object ShedDownloadRules {
     fun trusted(model:String)=packs[model] ?: error("This pack is coming soon.")
     fun signedUrl(value:String):URI {
         require(value.length in 1..16384) { "Invalid private download address." }
-        val uri=URI(value)
+        val uri=try { URI(value) } catch (_:Exception) { error("Invalid private download address.") }
         require(uri.scheme=="https" && uri.host=="release-assets.githubusercontent.com" &&
             uri.rawUserInfo==null && uri.port == -1 && uri.rawFragment==null &&
             !uri.rawQuery.isNullOrBlank() && !uri.rawPath.isNullOrBlank() && uri.rawPath!="/") { "Untrusted private download destination." }
