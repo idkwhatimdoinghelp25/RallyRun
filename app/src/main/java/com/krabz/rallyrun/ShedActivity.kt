@@ -27,6 +27,9 @@ class ShedActivity: Activity() {
     private val worker=Executors.newSingleThreadExecutor()
     private lateinit var catalog: JSONObject
     private lateinit var diagnosticSources:ShedDiagnosticSources
+    private val generalCodes by lazy { assets.open("shed/general-obd.json").bufferedReader().use { ShedGeneralCodes(JSONObject(it.readText())) } }
+    private val codeIndexes=mutableMapOf<String,ShedCodeIndex>()
+    private var resultOffset=0
     private var selected: String?=null
     private var input=""
     private var screen="home"
@@ -111,7 +114,7 @@ class ShedActivity: Activity() {
             active==null -> "Choose your active source pack below. Garage details do not choose or switch it."
             ShedPackSelection.hasCodeMap(active) && match=="candidate" -> "Selected pack has a candidate VX naturally aspirated V6 source-family match. Exact build/calibration remains unverified."
             ShedPackSelection.hasCodeMap(active) -> "Selected VX code map is an UNVERIFIED REFERENCE for this Garage car. Review the actual vehicle/engine before using any procedure."
-            else -> "Selected source: ${active.title}. This pack has reference chapters; indexed code lookup and system-data checking are not implemented for it."
+            else -> "Selected source: ${active.title}. Code lookup searches this library across its indexed chapters, including different engines/modules. Check the actual chapter's applicability; system-data checking is not implemented."
         },14f,true))
         if(!d.confirmed) body.addView(text("Vehicle applicability UNCONFIRMED. Scanner menu selection is not confirmation.",14f))
         val missing=ShedRules.missing(c,d)
@@ -141,12 +144,12 @@ class ShedActivity: Activity() {
         body.addView(text(when {
             installed.isEmpty() -> "No packs installed. Download/import one under Model packs; existing imports are preserved."
             active==null -> "${installed.size} installed pack(s). Choose one; no other pack is substituted automatically."
-            else -> "Using ${active.title}. Code sources come only from this selection. System-data checking is not implemented yet; no values or coverage are borrowed from other installed packs."
+            else -> "Using ${active.title}. Factory page matches come only from this selection; general OBD meanings are labelled separately. No factory coverage is borrowed from another installed pack."
         },14f,true).apply { tag="active_pack_status" })
         body.addView(button("Manage installed packs / import") { packs() })
         body.addView(text("Codes or pasted report text",16f))
         val entry=EditText(this).apply {
-            tag="shed_codes";setText(input);hint="P0101, P0405…";setTextColor(look.text);setHintTextColor(look.muted)
+            tag="shed_codes";setText(input);hint="P0300, P0101, DTC 31…";setTextColor(look.text);setHintTextColor(look.muted)
             minLines=3;gravity=Gravity.TOP;inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             filters=arrayOf(InputFilter.LengthFilter(100000))
             addTextChangedListener(object: android.text.TextWatcher {
@@ -156,7 +159,7 @@ class ShedActivity: Activity() {
             })
         }
         body.addView(entry,LinearLayout.LayoutParams(-1,-2))
-        body.addView(button("Find factory diagnosis & diagrams") { results() }.apply { tag="shed_find_codes" })
+        body.addView(button("Look up codes & factory sources") { resultOffset=0;results() }.apply { tag="shed_find_codes" })
         body.addView(button("Import text report (.txt, .log, .csv)") { choose(82) })
         body.addView(text("This Android preview extracts code tokens from text only. PDF report text extraction, CTV decoding, live-reading assessment and automatic Yes/No branching are not implemented. The original factory PDF pages DO open below.",12f,true))
         body.addView(button("No code? Browse functional checks & sources") { sources() })
@@ -248,7 +251,7 @@ class ShedActivity: Activity() {
                     } ?: error("Couldn't read the text report.")
                     require(!bytes.take(5).toByteArray().contentEquals("%PDF-".toByteArray()) && !bytes.contains(0.toByte())) { "Use a UTF-8 text export. Android PDF-report extraction and CTV decoding are not implemented." }
                     val decoder=Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                    ShedRules.codes(decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()).joinToString("\n")
+                    ShedCodeQuery.codes(decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()).joinToString("\n")
                 }
                 runOnUiThread { if(!isFinishing && !isDestroyed) result.fold({ input=it;safely { home() };if(it.isEmpty()) message("No supported code tokens found. This does not establish that the car has no faults.") },{ message(it.message ?: "Couldn't import this text report.") }) }
             }
@@ -270,30 +273,79 @@ class ShedActivity: Activity() {
     private fun warning(body: LinearLayout) {
         val c=car() ?: return;val d=details()
         body.addView(text("Active source: "+(activePack()?.title ?: "None"),14f).apply { tag="active_source_heading" })
-        body.addView(text(if(d.confirmed && ShedRules.match(ShedRules.effective(c,d))=="candidate") "Candidate source family for ${c.title}. Exact calibration/bulletins remain unverified; read all precautions and conditions." else "UNVERIFIED REFERENCE ONLY. Vehicle/source applicability has not been confirmed. Do not treat these pages as tailored instructions for this car.",14f))
+        body.addView(text(if(ShedPackSelection.hasCodeMap(activePack()) && d.confirmed && ShedRules.match(ShedRules.effective(c,d))=="candidate") "Candidate source family for ${c.title}. Exact calibration/bulletins remain unverified; read all precautions and conditions." else "REFERENCE ONLY. Check the source chapter's vehicle, engine, series and system. A code meaning or page match is not a diagnosis or proof this procedure applies to your car.",14f))
+    }
+    private fun codeIndex(active:ShedInstalledPack?):ShedCodeIndex? {
+        if(active==null || active.legacy) return null
+        return codeIndexes.getOrPut(active.id) {
+            val model=active.model.lowercase(java.util.Locale.ROOT)
+            val library=assets.open("shed/model-$model.json").bufferedReader().use { JSONObject(it.readText()) }
+            val data=assets.open("shed/codes-$model.json").bufferedReader().use { JSONObject(it.readText()) }
+            ShedCodeIndex(library,data).also { require(it.accepts(active)) }
+        }
     }
     private fun results() {
-        if(!selectedPack()) return
-        val active=activePack() ?: return
+        val active=activePack();val library=codeIndex(active)
         screen="results";val root=root("Code lookup") { home() };val body=column();warning(body)
-        val codes=ShedRules.codes(input)
-        if(!ShedPackSelection.hasCodeMap(active)) {
-            body.addView(text("Code lookup is not implemented for ${active.title}. No VX or other installed pack's definitions are used.",17f).apply { tag="pack_code_coverage" })
-            if(codes.isNotEmpty()) body.addView(text("Entered codes: "+codes.joinToString(", ")+". Their meaning/applicability has not been established by this pack."))
-            body.addView(button("Browse selected pack chapters") { sources() });display(root,body);return
-        }
-        body.addView(text("VX naturally aspirated V6 source index only · 61 indexed codes, 7 with reviewed service links. Other engines and systems are not covered. Source browsing is not a diagnosis for your Garage car.",13f,true))
+        val codes=ShedCodeQuery.codes(input)
+        body.addView(text("${generalCodes.size} general P0/P2 reference meanings · offline. Factory source matches below are separate from these general meanings.",13f,true).apply { tag="general_code_scope" })
+        body.addView(text(when {
+            library!=null -> "${active!!.title}: ${library.documentsScanned} PDFs / ${library.pagesScanned} pages searched across the whole selected library; ${library.size} matched code strings. ${library.pagesScanned-library.textPages} pages lack substantial extractable text. Diagrams/scans and absent manuals can still hide codes; this is not complete vehicle coverage. No other pack is substituted."
+            active?.legacy==true -> "Legacy VX NA V6 preview: existing 61-code source map only. Select an installed full VT/VX/VY library for its wider page index; nothing switches automatically."
+            else -> "No factory pack selected. General meanings work offline; choose an installed Active pack for its source-page matches. No pack has been guessed."
+        },13f,true).apply { tag="pack_code_coverage" })
         val procedures=catalog.getJSONObject("procedures")
         if(codes.isEmpty()) body.addView(text("No supported code tokens found. This is not a clean bill of health; use functional checks for symptoms without codes."))
-        for(code in codes) {
+        if(resultOffset !in codes.indices) resultOffset=0
+        for(code in codes.drop(resultOffset).take(5)) {
             body.addView(text(code,24f))
-            if(procedures.has(code)) {
+            val meaning=generalCodes.meaning(code)
+            body.addView(text(meaning?.let { "General OBD meaning: $it" } ?: "No general meaning supplied for this entry. Numeric and manufacturer-specific codes need the correct vehicle/module source; absence is not evidence of no fault.").apply { tag="code_meaning_$code" })
+            if(meaning!=null) body.addView(text("Community reference · ${generalCodes.source} (MIT), not an official Holden/SAE procedure. Confirm with your scanner and vehicle source. This does not identify a failed part.",12f,true))
+            if(ShedPackSelection.hasCodeMap(active) && procedures.has(code)) {
                 val p=procedures.getJSONObject(code);body.addView(text(p.getString("title")))
-                body.addView(text(if(p.getBoolean("reviewed")) "Reviewed source links available. Replacement is conditional on diagnosis." else "Automatically indexed by factory DTC headings. Related repair links are not reviewed.",13f,true))
-                body.addView(button("$code · factory tests, diagrams & references") { procedure(code) })
-            } else body.addView(text("NOT COVERED in this pack's code index. This is a coverage limit—not an invalid code and not evidence of no fault. Other engines, ABS/body modules and other manuals need their own mapping.",14f,true))
+                body.addView(text(if(p.getBoolean("reviewed")) "Existing reviewed VX naturally aspirated V6 source links. Other engines/modules use their own chapters below." else "Existing VX naturally aspirated V6 heading index; related repair links are not reviewed.",13f,true))
+                body.addView(button("$code · VX NA V6 tests & diagrams") { procedure(code) }.apply { tag="reviewed_code_$code" })
+            }
+            val pages=library?.pages(code).orEmpty()
+            if(pages.isNotEmpty()) {
+                body.addView(text("Factory text matches: ${pages.size} page(s) in ${pages.map { it.document }.distinct().size} chapter(s). Matches may be cross-references, not diagnostic definitions.",14f,true).apply { tag="factory_matches_$code" })
+                body.addView(button("$code · open selected-library page matches") { codeSources(code,0) }.apply { tag="code_sources_$code" })
+            } else body.addView(text(if(library!=null) "No exact $code text match found in the selected library's extracted PDF text. This does not invalidate the code or mean no fault. Browse chapters for image-only text/related symptoms; no factory procedure link is invented." else "No full-library page matches are available for this selection.",14f,true).apply { tag="factory_matches_$code" })
         }
-        body.addView(button("Browse factory source chapters") { sources() });display(root,body)
+        if(codes.size>5) {
+            body.addView(text("Codes ${resultOffset+1}–${minOf(resultOffset+5,codes.size)} of ${codes.size}. Up to 100 distinct entries are processed."))
+            body.addView(button("Previous codes") { resultOffset=(resultOffset-5).coerceAtLeast(0);results() }.apply { isEnabled=resultOffset>0 })
+            body.addView(button("Next codes") { resultOffset+=5;results() }.apply { isEnabled=resultOffset+5<codes.size })
+        }
+        body.addView(button("Reference attribution & licence") {
+            val licence=assets.open("shed/OBD_REFERENCE_LICENSE.txt").bufferedReader().use { it.readText() }
+            AlertDialog.Builder(this).setTitle("General OBD reference").setMessage("Source: ${generalCodes.source}\nRevision: ${generalCodes.revision}\n\n$licence").setPositiveButton("Close",null).show()
+        })
+        if(active!=null) body.addView(button("Browse factory source chapters") { sources() })
+        display(root,body)
+    }
+    private fun codeSources(code:String,offset:Int) {
+        val active=activePack() ?: error("Select the source pack again.")
+        val library=codeIndex(active) ?: error("Select a full reference library.")
+        val pages=library.pages(code)
+        require(offset in pages.indices)
+        screen="code_sources";val root=root("$code · source matches") { results() };val body=column();warning(body)
+        body.addView(text("${pages.size} exact text matches · ${active.title}. DTC-labelled pages are ranked before passing mentions; index/contents pages rank last. None is automatically a reviewed repair procedure. Original PDF page numbers, not printed section numbers.",13f,true))
+        for(hit in pages.drop(offset).take(12)) {
+            body.addView(text("${hit.group}\n${hit.title.take(220)}\n${hit.source}",13f,true))
+            body.addView(button("$code · PDF page ${hit.page} · "+if(hit.labelled) "DTC-labelled text" else "text mention") {
+                library.requirePage(active,hit.document,hit.page)
+                require(activePack()==active) { "Active pack changed; repeat the lookup." }
+                startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected)
+                    .putExtra("pack_model",active.model).putExtra("source_pack_id",active.id)
+                    .putExtra("source_document",hit.document).putExtra("source_page",hit.page))
+            }.apply { tag="code_page_${hit.document}_${hit.page}" })
+        }
+        body.addView(text("Matches ${offset+1}–${minOf(offset+12,pages.size)} of ${pages.size}"))
+        body.addView(button("Previous matches") { codeSources(code,offset-12) }.apply { isEnabled=offset>0;tag="code_matches_previous" })
+        body.addView(button("Next matches") { codeSources(code,offset+12) }.apply { isEnabled=offset+12<pages.size;tag="code_matches_next" })
+        display(root,body)
     }
     private fun procedure(code: String) {
         if(!ShedPackSelection.hasCodeMap(activePack())) { results();return }
@@ -369,7 +421,7 @@ class ShedActivity: Activity() {
         }
     }
     @Deprecated("Legacy Android navigation")
-    override fun onBackPressed() { safely { when(screen) { "home" -> finish();"viewer" -> if(lastCode.isNotBlank()) procedure(lastCode) else sources();"procedure" -> results();else -> home() } } }
+    override fun onBackPressed() { safely { when(screen) { "home" -> finish();"viewer" -> if(lastCode.isNotBlank()) procedure(lastCode) else sources();"procedure","code_sources" -> results();else -> home() } } }
     override fun onSaveInstanceState(outState: Bundle) { outState.putString("car",selected);outState.putString("codes",input);super.onSaveInstanceState(outState) }
     override fun onDestroy() { generation++;prompt?.dismiss();pageView?.release();worker.shutdownNow();super.onDestroy() }
 }

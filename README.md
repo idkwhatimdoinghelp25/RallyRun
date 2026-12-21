@@ -1,3 +1,32 @@
+# v0.36.0 — general-code meanings + whole-library factory source lookup
+
+- Code lookup is no longer gated by the old 61-code VX naturally aspirated V6
+  preview. General meanings and factory source matches are separate layers in
+  one screen. P0300 now has its general meaning, **Random/Multiple Cylinder
+  Misfire Detected**, without inventing a Holden procedure or diagnosing a part.
+- The offline community reference has **1,970 P0/P2 meanings**, filtered for
+  well-formed, non-reserved, unambiguous entries from the pinned MIT dataset.
+  Its attribution/licence is accessible in-app. It is not an official SAE/Holden
+  publication; manufacturer-specific, numeric and missing module definitions
+  are not guessed. General lookup works even with no valid selected source pack.
+- Factory text indexing scans **all 1,427 supplied PDFs / 25,257 pages**: VT
+  286/8,084, VX 463/4,447, VY 678/12,726. Matches retain original chapter/model
+  groups, including V8, supercharged, module and combined-model supplements.
+  The existing reviewed VX NA V6 links remain available separately.
+- Exact-page results are paginated and distinguish DTC-labelled text from
+  passing mentions. Numeric entries work alone/in a numeric list or with an
+  explicit DTC label in report text, not as arbitrary years/voltages/mileage.
+  Pack/document/page validation prevents cross-pack substitution. Reader Back
+  returns to the matches; recreation retains an open source page.
+- P0300 has **no exact extracted-text match in these supplied packs**. Absence
+  is neither an invalid-code verdict nor evidence of no fault. Six pages have
+  little/no extractable text; diagram-only text and absent sources can leave
+  gaps. This does not promise every code, vehicle, calibration or repair.
+- Existing installed libraries need **no re-download**. No PDF/manual prose,
+  token or private URL is bundled. No backend/storage migration, auto-sharing,
+  storage clearing, uninstall or main-channel promotion. Five additional device
+  tests supplement every previous release gate. See [scope/rebuild/testing](docs/CODE_LOOKUP.md).
+
 # v0.35.0 — offline Garage VIN review/autofill
 
 - Garage → add/edit car → **Decode VIN · review before autofill**. Verified VT/VX

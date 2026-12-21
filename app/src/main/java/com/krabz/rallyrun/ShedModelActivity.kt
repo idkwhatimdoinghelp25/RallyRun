@@ -27,6 +27,9 @@ class ShedModelActivity: Activity() {
     private var group:Int?=null
     private var offset=0
     private var showingPdf=false
+    private var linkedSource=false
+    private var viewingDocument:String?=null
+    private var viewingPage=1
     private var generation=0
     private var importing=false
     private var operationProgress=ShedPackProgress(ShedPackPhase.ACCOUNT)
@@ -92,8 +95,29 @@ class ShedModelActivity: Activity() {
         }
         pendingModel=saved?.getString("pending_model")
         safely {
-            val initial=intent.getStringExtra("pack_model")
-            if(initial!=null) { manufacturer="holden";openModel(initial) } else home()
+            val initial=saved?.getString("model") ?: intent.getStringExtra("pack_model")
+            val requested=if(saved!=null) saved.getString("viewer_document") else intent.getStringExtra("source_document")
+            if(initial!=null) {
+                manufacturer="holden";openModel(initial)
+                if(requested!=null) {
+                    val data=index!!;val docs=data.getJSONArray("documents")
+                    val doc=(0 until docs.length()).map { docs.getJSONObject(it) }.singleOrNull { it.getString("id")==requested }
+                        ?: error("This chapter is not in the selected model library.")
+                    val sourceLink=saved?.getBoolean("linked_source") ?: intent.hasExtra("source_document")
+                    if(sourceLink) {
+                        val active=ShedPackSelection.resolve(store.activePackId(),store.installedPacks())
+                            ?: error("Select the source pack again before opening this match.")
+                        require(active.id==intent.getStringExtra("source_pack_id") && active.model==initial && !active.legacy)
+                        require(active.folder==store.modelFolder(initial))
+                        require(requested==intent.getStringExtra("source_document"))
+                        val codes=assets.open("shed/codes-${initial.lowercase(java.util.Locale.ROOT)}.json").bufferedReader().use { JSONObject(it.readText()) }
+                        ShedCodeIndex(data,codes).requirePage(active,requested,intent.getIntExtra("source_page",0))
+                    }
+                    require(store.modelFolder(initial)!=null) { "This source library is not installed." }
+                    linkedSource=sourceLink
+                    viewer(doc,if(saved!=null) saved.getInt("viewer_page",1) else intent.getIntExtra("source_page",0))
+                }
+            } else home()
         }
     }
     private fun home() {
@@ -153,7 +177,7 @@ class ShedModelActivity: Activity() {
         ShedModelRules.requireAvailable(value);model=value;index=readIndex(value);group=null;offset=0;library()
     }
     private fun library() {
-        showingPdf=false
+        showingPdf=false;linkedSource=false;viewingDocument=null
         val value=model ?: return;val data=index ?: return
         val root=root("$value reference library") { if(group!=null) { group=null;offset=0;library() } else manufacturerHome(manufacturer ?: "holden") }
         val body=column()
@@ -265,7 +289,9 @@ class ShedModelActivity: Activity() {
     private fun viewer(doc:JSONObject,page:Int) {
         val value=model ?: return
         require(page in 1..doc.getInt("pages"));showingPdf=true
-        val root=root("$value · page $page / ${doc.getInt("pages")}") { library() }
+        viewingDocument=doc.getString("id");viewingPage=page
+        val root=root("$value · page $page / ${doc.getInt("pages")}") { if(linkedSource) finish() else library() }
+        root.tag="factory_pdf_${doc.getString("id")}_$page"
         root.addView(text("REFERENCE ONLY · "+doc.getString("source"),12f))
         root.addView(text("Check this chapter's actual model, series, engine and equipment. A pack/model match is not procedure applicability.",12f))
         val image=ShedPageView(this);pageView=image;root.addView(image,LinearLayout.LayoutParams(-1,0,1f))
@@ -299,8 +325,12 @@ class ShedModelActivity: Activity() {
         }
     }
     @Deprecated("Legacy Android navigation")
-    override fun onBackPressed() { if(downloadActive) downloadCancelled=true;safely { when { showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null -> manufacturerHome(manufacturer ?: "holden");manufacturer!=null -> home();else -> finish() } } }
-    override fun onSaveInstanceState(saved:Bundle) { saved.putString("pending_model",pendingModel);super.onSaveInstanceState(saved) }
+    override fun onBackPressed() { if(downloadActive) downloadCancelled=true;safely { when { showingPdf && linkedSource -> finish();showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null -> manufacturerHome(manufacturer ?: "holden");manufacturer!=null -> home();else -> finish() } } }
+    override fun onSaveInstanceState(saved:Bundle) {
+        saved.putString("pending_model",pendingModel);saved.putString("model",model)
+        saved.putString("viewer_document",viewingDocument);saved.putInt("viewer_page",viewingPage)
+        saved.putBoolean("linked_source",linkedSource);super.onSaveInstanceState(saved)
+    }
     override fun onPause() { if(downloadActive) downloadCancelled=true;super.onPause() }
     override fun onDestroy() { generation++;pageView?.release();worker.shutdownNow();super.onDestroy() }
 }

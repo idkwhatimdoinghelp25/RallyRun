@@ -78,6 +78,34 @@ def main():
             'draft':True,'prerelease':True,'make_latest':'false',
             'body':f'''Debug channel only. Main and its releases are unchanged.
 
+## New in v0.36: unified general-code meanings and whole-library source lookup
+
+Code lookup no longer stops at the 61-code VX NA V6 preview. Offline general
+reference meanings cover 1,970 well-formed non-reserved P0/P2 entries, including
+P0300 (Random/Multiple Cylinder Misfire Detected). Community-source attribution,
+pinned revision and the MIT licence are available inside the lookup. These are
+not official Holden definitions, proof of vehicle applicability or failed-part
+verdicts; manufacturer-specific and unsupported module meanings are not guessed.
+
+Every supplied VT/VX/VY PDF is text-indexed against its exact pinned identity:
+286 VT, 463 VX and 678 VY documents, totalling 25,257 pages. Source results retain
+their original model/chapter groups, including other engines, modules and
+combined-model supplements. Numeric codes work when entered alone/in a numeric
+list or explicitly labelled DTC in report text. Plain report numbers are ignored.
+Matches are paginated, labelled as DTC-labelled text or passing mentions, and
+open the selected installed library's exact PDF page. Existing reviewed VX NA V6
+links remain separate; no source files are borrowed from another installed pack.
+
+P0300 has no exact extracted-text match in these supplied libraries. Its general
+meaning is shown without inventing a factory procedure. Six pages have little/no
+extractable text; diagram-only text, absent manuals and later calibrations can
+still leave gaps. This is broader lookup, not an all-world-code/coverage promise.
+Existing installations need no manual re-download to gain the bundled indexes.
+No workshop PDFs, private source prose, tokens or private URLs enter the APK.
+Five extra emulator tests are required alongside every previous release gate.
+No backend, storage migration, automatic sharing or main-channel promotion.
+Install over RallyRun Next; do not uninstall or clear storage.
+
 ## New in v0.35: offline Garage VIN review and selected-field autofill
 
 Garage → add/edit car → Decode VIN · review before autofill. Verified VT/VX

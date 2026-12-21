@@ -1,0 +1,120 @@
+package com.krabz.rallyrun
+
+import android.content.Context
+import android.content.Intent
+import android.view.View
+import android.widget.EditText
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class ShedCodeDeviceTest {
+    private val context get()=InstrumentationRegistry.getInstrumentation().targetContext
+    private fun seed(model:String):ShedStore {
+        val store=ShedStore(context);store.markPrompted()
+        val car=GarageCar("lookup-"+UUID.randomUUID(),"Synthetic lookup car",mapOf("make" to "Holden","model" to model))
+        PersonalStore(context).add(car);store.selectCar(car.id)
+        store.installModel(model,"pack-"+UUID.randomUUID());store.selectActivePack(ShedPackSelection.modelId(model))
+        return store
+    }
+    private fun lookup(activity:ShedActivity,codes:String):View {
+        val content=activity.findViewById<View>(android.R.id.content)
+        content.findViewWithTag<EditText>("shed_codes").setText(codes)
+        content.findViewWithTag<View>("shed_find_codes").performClick()
+        return activity.findViewById(android.R.id.content)
+    }
+    @Test fun p0300HasAGeneralMeaningWithoutAFabricatedFactoryLinkInAllThreePacks() {
+        for(model in listOf("VT","VX","VY")) {
+            val store=seed(model);val before=PersonalStore(context).read()
+            ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val result=lookup(activity,"P0300")
+                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("Random/Multiple Cylinder Misfire"))
+                    assertTrue(result.findViewWithTag<TextView>("factory_matches_P0300").text.contains("No exact P0300"))
+                    assertNull(result.findViewWithTag<View>("code_sources_P0300"))
+                    assertNull(result.findViewWithTag<View>("reviewed_code_P0300"))
+                    assertEquals(ShedPackSelection.modelId(model),store.activePackId())
+                    assertEquals(before,PersonalStore(context).read())
+                }
+            }
+        }
+    }
+    @Test fun sourceMatchesArePaginatedAndBackReturnsToTheLookup() {
+        seed("VX")
+        ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                lookup(activity,"P0101").findViewWithTag<View>("code_sources_P0101").performClick()
+                fun root()=activity.findViewById<View>(android.R.id.content)
+                assertTrue(root().findViewWithTag<View>("code_matches_next").isEnabled)
+                assertFalse(root().findViewWithTag<View>("code_matches_previous").isEnabled)
+                root().findViewWithTag<View>("code_matches_next").performClick()
+                assertTrue(root().findViewWithTag<View>("code_matches_previous").isEnabled)
+                root().findViewWithTag<View>("code_matches_previous").performClick()
+                assertFalse(root().findViewWithTag<View>("code_matches_previous").isEnabled)
+                @Suppress("DEPRECATION")
+                activity.onBackPressed()
+                assertNotNull(root().findViewWithTag<View>("code_meaning_P0101"))
+                assertNotNull(root().findViewWithTag<View>("reviewed_code_P0101"))
+            }
+        }
+    }
+    @Test fun numericDtcLookupUsesSuperchargedChaptersWithoutInventingAGeneralMeaning() {
+        seed("VX")
+        ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val result=lookup(activity,"DTC 31, P1100")
+                assertTrue(result.findViewWithTag<TextView>("code_meaning_31").text.contains("No general meaning"))
+                assertTrue(result.findViewWithTag<TextView>("code_meaning_P1100").text.contains("No general meaning"))
+                assertNotNull(result.findViewWithTag<View>("code_sources_31"))
+                assertNull(result.findViewWithTag<View>("reviewed_code_31"))
+            }
+        }
+    }
+    @Test fun genericLookupWorksWithAStaleSelectionAndDoesNotChooseAnotherPack() {
+        val store=seed("VX")
+        // Disposable instrumentation data only; simulates a stale stored pack identity.
+        val prefs=context.getSharedPreferences("rallyrun_shed_private",Context.MODE_PRIVATE)
+        prefs.edit().putString("active_pack_id","missing-test-pack").commit()
+        try {
+            ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val result=lookup(activity,"P0300")
+                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("Misfire"))
+                    assertTrue(result.findViewWithTag<TextView>("pack_code_coverage").text.contains("No factory pack selected"))
+                    assertEquals("missing-test-pack",store.activePackId())
+                    assertNull(result.findViewWithTag<View>("code_sources_P0300"))
+                }
+            }
+        } finally { store.selectActivePack(ShedPackSelection.modelId("VX")) }
+    }
+    @Test fun indexedPdfLinksValidatePackAndPageAndSurviveRecreationWithoutSwitchingPacks() {
+        val store=seed("VX")
+        val catalog=context.assets.open("shed/model-vx.json").bufferedReader().use { JSONObject(it.readText()) }
+        val data=context.assets.open("shed/codes-vx.json").bufferedReader().use { JSONObject(it.readText()) }
+        val hit=ShedCodeIndex(catalog,data).pages("P0101").first()
+        fun intent(pack:String,page:Int)=Intent(context,ShedModelActivity::class.java)
+            .putExtra("pack_model","VX").putExtra("source_pack_id",pack)
+            .putExtra("source_document",hit.document).putExtra("source_page",page)
+        val tag="factory_pdf_${hit.document}_${hit.page}"
+        ActivityScenario.launch<ShedModelActivity>(intent(store.activePackId()!!,hit.page)).use { scenario ->
+            scenario.onActivity { activity -> assertNotNull(activity.findViewById<View>(android.R.id.content).findViewWithTag<View>(tag)) }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                assertNotNull(activity.findViewById<View>(android.R.id.content).findViewWithTag<View>(tag))
+                assertEquals(ShedPackSelection.modelId("VX"),store.activePackId())
+            }
+        }
+        for((pack,page) in listOf(ShedPackSelection.modelId("VT") to hit.page,store.activePackId()!! to 0)) {
+            ActivityScenario.launch<ShedModelActivity>(intent(pack,page)).use { scenario ->
+                scenario.onActivity { activity -> assertNull(activity.findViewById<View>(android.R.id.content).findViewWithTag<View>(tag)) }
+            }
+        }
+    }
+}
