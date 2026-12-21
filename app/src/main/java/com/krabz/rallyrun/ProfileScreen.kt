@@ -95,6 +95,7 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
         body.addView(text("Your collection",22f))
         body.addView(button("Trips  →  Your roadbook") { trips() })
         body.addView(button("Garage  →  ${s.cars.size} ${if (s.cars.size==1) "car" else "cars"}") { garage() })
+        body.addView(button("Sh!tbox Shed  →  Private diagnostics") { host.startActivity(Intent(host,ShedActivity::class.java)) })
         body.addView(text("These are your local originals. Friends on the map lets you share a selected full profile/car/trip card, including its displayed details, cover and supported linked photos/MP4s, after a preview and confirmation. Signing in alone uploads nothing. Shared copies do not auto-sync; choose Update shared card after local edits.",12f,true))
         display(root,body)
     }
@@ -132,6 +133,7 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
         val root=page("Your car") { garage() };val body=column()
         body.addView(picture(c.cover,"YOUR BUILD",220));body.addView(text(c.title,30f))
         body.addView(button("Edit car · details, cover & media") { editCar(c) })
+        body.addView(button("Sh!tbox Shed · this car") { ShedStore(host).selectCar(c.id);host.startActivity(Intent(host,ShedActivity::class.java)) })
         for ((key,label) in GarageFields.labels) c.fields[key]?.takeIf { it.isNotBlank() }?.let { value ->
             body.addView(text(label,12f,true).apply { setPadding(0,dp(18),0,dp(2)) });body.addView(text(value,16f))
         }

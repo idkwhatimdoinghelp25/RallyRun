@@ -1,5 +1,52 @@
 # RallyRun — Android prototype
 
+## Version 0.30 integration preview — Sh!tbox Shed
+
+Feature branch based on the current v0.29 debug app, not the older main branch.
+Adds **Sh!tbox Shed** beside Profile/Friends/Settings and inside the existing Garage.
+Uses the SAME Garage car IDs, application ID, signing pipeline and local stores.
+Do not uninstall or clear storage. No production promotion or automatic publishing
+is enabled for this feature branch; CI produces a test APK after its existing gates.
+
+- On first use after updating, existing Garage owners get an optional, skippable
+  setup prompt while no trip/walk is active or pending. No VIN is required.
+- Diagnostic supplements, optional VIN and observations live in a new, app-private
+  local store keyed by the existing car ID. They never alter Garage fields or enter
+  social publication models, previews, account requests or backend records. The
+  existing dedicated Garage VIN/registration fields remain excluded from sharing.
+  This is not general redaction: identifiers pasted into a shared story/mods field
+  can still be shared through the user's explicit existing publication flow.
+- Conservative source-family suggestion for explicitly identified VX naturally
+  aspirated V6s. Build/series, engine, calibration and transmission still need
+  checking. Unsupported or incomplete vehicles are not silently treated as VX.
+  Users can explicitly select the installed pack as **unverified reference only**.
+- Import the separately supplied ~9 MB private Holden pack ZIP through Android's
+  document picker. Nine exact original PDFs are size/SHA-256 checked before the
+  pack becomes active. No workshop PDFs, personal reports, credentials or downloaded
+  manuals are in this public repository or APK. The pack must currently be obtained
+  manually; no automatic licensed-manual fetching/VIN service is implemented.
+- 61 V6 powertrain code sections indexed by their factory headings, including
+  P0101 (PDF pages 105–107). Seven codes have reviewed service links. Other sections
+  are labelled automatically indexed, not reviewed repair recommendations. Unknown
+  codes produce a coverage explanation, not a false “no fault” result.
+- Original PDF page images with pinch/pan and zoom buttons, source chapter/page
+  selection, OBD starting sequence, no-code functional references and private notes.
+  PDF embedded scripts/actions are never executed. Series II-specific mapped wiring
+  appears only for a confirmed candidate Series II car; explicit source browsing
+  retains a Series II warning and is not an applicability assertion.
+- Input is manual code entry or UTF-8 text-report import (1 MiB). Android PDF report
+  extraction, CTV decoding, live-reading assessment, scanner connectivity, automatic
+  Yes/No branch selection and complete ABS/body/other-vehicle coverage are NOT added.
+  No new network calls/permissions, paid services, AI model calls or backend changes.
+  Failed pack imports never activate incomplete/changed files; partial staging files
+  remain private and inactive rather than deleting user files or prior packs.
+
+Parked handset acceptance: update over Next, confirm existing Garage/trips/music,
+skip setup, add private VIN without changing the existing publication preview,
+import the pack, open P0101 diagrams/tests, check zoom/page navigation, switch cars,
+verify unknown/unsupported handling, then test offline. Automated tests are not
+certification of diagnosis, applicability or real-phone layout/upgrade behavior.
+
 ## Version 0.29 debug — managed updates and old-installer cleanup
 
 - **Future in-app downloads:** Check for updates → Download update stores one

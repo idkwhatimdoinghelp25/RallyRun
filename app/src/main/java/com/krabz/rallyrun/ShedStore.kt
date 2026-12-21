@@ -1,0 +1,66 @@
+package com.krabz.rallyrun
+
+import android.content.Context
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.zip.ZipInputStream
+
+/** No account client, uploader, analytics or reference from any Ring publication path. */
+class ShedStore(context: Context) {
+    private val prefs=context.getSharedPreferences("rallyrun_shed_private",Context.MODE_PRIVATE)
+    private fun key(id: String): String { require(id.isNotBlank() && id.length<=80);return "car:$id" }
+    fun read(id: String)=prefs.getString(key(id),null)?.let { ShedRules.decode(it) } ?: ShedDetails()
+    fun write(id: String,details: ShedDetails) {
+        val encoded=ShedRules.encode(details)
+        check(prefs.edit().putString(key(id),encoded).commit()) { "Couldn't save private diagnostic details. Please retry." }
+    }
+    fun selectedCar()=prefs.getString("selected_car",null)
+    fun selectCar(id: String) { key(id);prefs.edit().putString("selected_car",id).apply() }
+    fun installedFolder()=prefs.getString("installed_folder",null)
+    fun installed(folder: String) { check(prefs.edit().putString("installed_folder",folder).commit()) }
+    fun prompted()=prefs.getBoolean("setup_prompt_v1",false)
+    fun markPrompted() { prefs.edit().putBoolean("setup_prompt_v1",true).apply() }
+}
+
+data class ShedPackDocument(val id: String,val size: Long,val sha256: String)
+
+/** Exact allowlist + per-file byte limit and digest; no path from the ZIP is used as a filesystem path. */
+object ShedPackImport {
+    fun install(input: InputStream, root: File, expected: List<ShedPackDocument>): File {
+        require(expected.isNotEmpty() && expected.size<=20)
+        require(expected.all { it.id.matches(Regex("[a-z0-9_]+")) && it.size in 1..15000000 && it.sha256.matches(Regex("[a-f0-9]{64}")) })
+        root.mkdirs();val output=File(root,"pack-"+UUID.randomUUID().toString())
+        check(output.mkdir()) { "Couldn't create private manual-pack storage." }
+        val docs=expected.associateBy { it.id+".pdf" };require(docs.size==expected.size)
+        val seen=mutableSetOf<String>();val buffer=ByteArray(32768)
+        ZipInputStream(input).use { zip ->
+            while(true) {
+                val entry=zip.nextEntry ?: break
+                val doc=docs[entry.name] ?: error("Not the supported manual pack. Unexpected document; nothing was activated.")
+                require(!entry.isDirectory && seen.add(entry.name)) { "Duplicate/invalid document in pack." }
+                var length=0L;val digest=MessageDigest.getInstance("SHA-256")
+                File(output,doc.id+".pdf").outputStream().use { file ->
+                    while(true) {
+                        val count=zip.read(buffer);if(count<0) break
+                        length+=count;require(length<=doc.size) { "Manual document is too large; pack was not activated." }
+                        digest.update(buffer,0,count);file.write(buffer,0,count)
+                    }
+                }
+                val hash=digest.digest().joinToString("") { "%02x".format(it) }
+                require(length==doc.size && hash==doc.sha256) { "Manual differs from the indexed source version; pack was not activated." }
+                zip.closeEntry()
+            }
+        }
+        require(seen.size==expected.size) { "Manual pack is incomplete; previous selection is unchanged." }
+        return output
+    }
+    fun resolve(root: File,folder: String?,doc: String): File {
+        require(folder!=null && folder.matches(Regex("pack-[a-f0-9-]{36}"))) { "Import the offline manual pack first." }
+        require(doc.matches(Regex("[a-z0-9_]+")))
+        val file=File(File(root,folder),"$doc.pdf")
+        require(file.canonicalFile.parentFile?.parentFile==root.canonicalFile && file.isFile) { "Mapped PDF is missing. Import the manual pack again." }
+        return file
+    }
+}

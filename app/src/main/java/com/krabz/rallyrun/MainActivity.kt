@@ -99,6 +99,7 @@ class MainActivity : Activity(), LocationListener {
     private var statsPickerTrip: String? = null
     private var statsPickerCover = false
     private var profileScreen: ProfileScreen? = null
+    private var shedSetupOffer: AlertDialog? = null
     private var friendsScreen: MyRingScreen? = null
     private lateinit var updateBanner: TextView
     private var updateOffer: UpdateOffer? = null
@@ -487,8 +488,8 @@ class MainActivity : Activity(), LocationListener {
         },true)
         bottom.addView(controls)
         val navigation=LinearLayout(this)
-        listOf("Profile" to { showProfile() },"Friends" to { showFriends() },"Settings" to { settings() }).forEachIndexed { index,(title,action) ->
-            navigation.addView(button(title,action),LinearLayout.LayoutParams(0,dp(46),1f).apply { if(index<2) rightMargin=dp(6) })
+        listOf("Profile" to { showProfile() },"Sh!tbox\nShed" to { showShed() },"Friends" to { showFriends() },"Settings" to { settings() }).forEachIndexed { index,(title,action) ->
+            navigation.addView(button(title,action).apply { textSize=12f;setPadding(dp(3),dp(2),dp(3),dp(2));contentDescription=title.replace('\n',' ') },LinearLayout.LayoutParams(0,dp(48),1f).apply { if(index<3) rightMargin=dp(4) })
         }
         bottom.addView(navigation)
         navigation.tag="trip_navigation"
@@ -1467,6 +1468,26 @@ class MainActivity : Activity(), LocationListener {
         }
         friendsScreen?.dismiss();friendsScreen=MyRingScreen(this).also { it.show() }
     }
+    private fun showShed() {
+        if(activeTrip!=null || pendingTrip!=null || walkingSummary!=null || WalkingService.running) {
+            Toast.makeText(this,"Finish the drive/walk and use Sh!tbox Shed while parked.",Toast.LENGTH_LONG).show();return
+        }
+        hideKeyboard();startActivity(Intent(this,ShedActivity::class.java))
+    }
+    private fun maybeOfferShedSetup() {
+        if(!foreground || isFinishing || isDestroyed || activeTrip!=null || pendingTrip!=null || walkingSummary!=null || WalkingService.running ||
+            profileScreen?.isShowing==true || friendsScreen?.isShowing==true || settingsScreen?.isShowing==true || replay?.isShowing==true || shedSetupOffer?.isShowing==true) return
+        try {
+            val privateStore=ShedStore(this)
+            if(privateStore.prompted()) return
+            val cars=PersonalStore(this).read().cars
+            if(cars.isEmpty() || cars.none { val d=privateStore.read(it.id);!d.confirmed || ShedRules.missing(it,d).isNotEmpty() }) return
+            privateStore.markPrompted()
+            shedSetupOffer=AlertDialog.Builder(this).setTitle("New · Sh!tbox Shed")
+                .setMessage("Use your existing Garage cars for factory diagnostic references. Some optional vehicle details are missing. Add them privately, or skip and select a pack manually. VIN is optional; nothing is shared automatically.")
+                .setNegativeButton("Not now",null).setPositiveButton("Open Shed") { _,_ -> showShed() }.show()
+        } catch(_: Exception) { /* A failed local read must never replace Garage data. */ }
+    }
     private fun showPersonalResult(carId: String?) {
         if (profileScreen?.isShowing == true) profileScreen?.mediaUpdated(carId)
         else profileScreen=ProfileScreen(this,::showStats,::choosePersonalMedia,carId).also { it.show() }
@@ -1663,9 +1684,10 @@ class MainActivity : Activity(), LocationListener {
         if (activeTrip!=null && plannedTrip && driveSpeech==null) driveSpeech=DriveSpeech(this)
         if (pendingTrip != null && walkingSummary==null) main.post { if (!isDestroyed && foreground) reviewTrip(automatic=true) }
     }
-    override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance();appUpdates.startup() }
+    override fun onResume() { super.onResume(); mapView.onResume(); applyAppearance();appUpdates.startup();main.postDelayed({ maybeOfferShedSetup() },900) }
     override fun onPause() { mapView.onPause(); super.onPause() }
     override fun onStop() {
+        shedSetupOffer?.dismiss();shedSetupOffer=null
         appUpdates.pause()
         friendsScreen?.dismiss();friendsScreen=null;profileScreen?.pauseRingMedia()
         liveGuide?.pause();driveSpeech?.close();driveSpeech=null;drivingFix=null
@@ -1689,6 +1711,7 @@ class MainActivity : Activity(), LocationListener {
     }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onDestroy() {
+        shedSetupOffer?.dismiss()
         appUpdates.close()
         friendsScreen?.dismiss()
         driveSpeech?.close();driveSpeech=null

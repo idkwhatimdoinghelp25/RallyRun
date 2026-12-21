@@ -1,0 +1,316 @@
+package com.krabz.rallyrun
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.text.InputFilter
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+/** Parked-only, local diagnostic workspace. No cloud/model/scanner calls and no social publication path. */
+class ShedActivity: Activity() {
+    private val look get()=Appearance(this)
+    private val store by lazy { ShedStore(this) }
+    private val personal by lazy { PersonalStore(this) }
+    private val packRoot get()=File(noBackupFilesDir,"shed-packs")
+    private val worker=Executors.newSingleThreadExecutor()
+    private lateinit var catalog: JSONObject
+    private var selected: String?=null
+    private var input=""
+    private var screen="home"
+    private var lastCode=""
+    private var pageView: ShedPageView?=null
+    private var generation=0
+    private var importing=false
+    private var prompt: AlertDialog?=null
+    private fun dp(n: Int)=(resources.displayMetrics.density*n).toInt()
+    private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+    private fun text(value: String,size: Float=15f,muted: Boolean=false)=TextView(this).apply {
+        text=value;textSize=size;setTextColor(if(muted) look.muted else look.text);typeface=look.font(size>=20)
+        setPadding(0,dp(6),0,dp(6));setTextIsSelectable(true)
+    }
+    private fun button(value: String,action: ()->Unit)=Button(this).apply {
+        text=value;isAllCaps=false;textSize=14f;minHeight=dp(48);setTextColor(look.accentText)
+        backgroundTintList=android.content.res.ColorStateList.valueOf(look.accent)
+        setOnClickListener { safely(action) }
+    }
+    private fun safely(action: ()->Unit) { try { action() } catch(e: Exception) { message(e.message ?: "Couldn't open this. Existing data was kept.") } }
+    private fun message(value: String) { if(!isFinishing && !isDestroyed) Toast.makeText(this,value,Toast.LENGTH_LONG).show() }
+    private fun root(title: String,back: ()->Unit): LinearLayout {
+        generation++;pageView?.release();pageView=null
+        return column().apply {
+            background=look.backdrop()
+            setOnApplyWindowInsetsListener { v,i -> v.setPadding(dp(16)+i.systemWindowInsetLeft,dp(8)+i.systemWindowInsetTop,dp(16)+i.systemWindowInsetRight,dp(8)+i.systemWindowInsetBottom);i }
+            addView(LinearLayout(this@ShedActivity).apply {
+                gravity=Gravity.CENTER_VERTICAL
+                addView(text(title,23f),LinearLayout.LayoutParams(0,-2,1f))
+                addView(button("Back",back),LinearLayout.LayoutParams(dp(78),-2))
+            })
+        }
+    }
+    private fun display(root: LinearLayout,body: LinearLayout) {
+        root.addView(ScrollView(this).apply { isFillViewport=true;addView(body) },LinearLayout.LayoutParams(-1,0,1f))
+        setContentView(root);root.requestApplyInsets()
+    }
+    private fun car()=personal.read().cars.firstOrNull { it.id==selected }
+    private fun details()=selected?.let { store.read(it) } ?: ShedDetails()
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        try {
+            val trip=TripStore(this).read()
+            if(trip.active!=null || trip.pending!=null || WalkingService.running || WalkingStore(this).read()!=null) {
+                message("Finish and review your drive/walk before using diagnostics while parked.");finish();return
+            }
+            catalog=assets.open("shed/catalog.json").bufferedReader().use { JSONObject(it.readText()) }
+            selected=saved?.getString("car") ?: store.selectedCar();input=saved?.getString("codes").orEmpty()
+            home()
+        } catch(e: Exception) {
+            val body=column();body.addView(text("Diagnostic data couldn't be read. Your Garage and private saved data were not replaced."))
+            display(root("Sh!tbox Shed") { finish() },body)
+        }
+    }
+    private fun home() {
+        screen="home"
+        val cars=personal.read().cars
+        if(cars.none { it.id==selected }) selected=cars.firstOrNull()?.id
+        val root=root("Sh!tbox Shed") { finish() };val body=column()
+        body.addView(text("FACTORY SOURCES · YOUR EXISTING GARAGE",11f,true))
+        body.addView(text("Use while parked, with the vehicle secured. A code is not a failed-part verdict. No live vehicle connection or automatic repair decisions.",14f,true))
+        if(cars.isEmpty()) {
+            body.addView(text("Add your car in Profile → Garage first. This feature reuses that car; it doesn't create a second garage."))
+            body.addView(button("Return to RallyRun") { finish() });display(root,body);return
+        }
+        val names=cars.map { it.title }
+        val spinner=Spinner(this).apply { adapter=ArrayAdapter(this@ShedActivity,android.R.layout.simple_spinner_dropdown_item,names);setSelection(cars.indexOfFirst { it.id==selected }.coerceAtLeast(0)) }
+        body.addView(text("Garage car",13f,true));body.addView(spinner)
+        spinner.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?,view: View?,position: Int,id: Long) {
+                if(selected!=cars[position].id) { selected=cars[position].id;store.selectCar(selected!!);input="";home() }
+            }
+        }
+        val c=car()!!;val d=details();val fields=ShedRules.effective(c,d);val match=ShedRules.match(fields)
+        body.addView(text(c.title,24f));body.addView(text(when(match) {
+            "candidate" -> "Compatible source family suggested: Holden VX naturally aspirated V6. Partial powertrain coverage only—not proof of exact build/calibration."
+            "unsupported" -> "No matching vehicle pack available yet. The current pack must not be treated as applicable to this car."
+            else -> "More details needed before suggesting a pack. You can skip setup and select references manually."
+        },14f,true))
+        if(!d.confirmed) body.addView(text("Vehicle applicability UNCONFIRMED. Scanner menu selection is not confirmation.",14f))
+        val missing=ShedRules.missing(c,d)
+        if(missing.isNotEmpty()) body.addView(text("Optional missing details: "+missing.joinToString { ShedRules.labels[it].orEmpty() }+". VIN is never required.",13f,true))
+        body.addView(button("Private diagnostic details · add / review") { editDetails() })
+        body.addView(text("These supplements, optional VIN, codes and observations stay on this phone. They are not copied into Garage sharing, Friends, cloud records or publication previews. Existing shares are unchanged. Don't paste private identifiers into shared stories/mods.",12f,true))
+        val installed=store.installedFolder()!=null
+        if(installed && d.pack.isEmpty() && match=="candidate") store.write(c.id,d.copy(pack=ShedRules.PACK))
+        body.addView(text(if(installed) "Offline manual pack installed · 61 factory-heading code sections; 7 have reviewed service links." else "No offline manual pack installed.",16f))
+        body.addView(button(if(installed) "Manual packs · select / import" else "Choose / import your manual pack") { packs() })
+        body.addView(text("Codes or pasted report text",16f))
+        val entry=EditText(this).apply {
+            setText(input);hint="P0101, P0405…";setTextColor(look.text);setHintTextColor(look.muted)
+            minLines=3;gravity=Gravity.TOP;inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            filters=arrayOf(InputFilter.LengthFilter(100000))
+            addTextChangedListener(object: android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?,start: Int,count: Int,after: Int) {}
+                override fun onTextChanged(s: CharSequence?,start: Int,before: Int,count: Int) { input=s.toString() }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        body.addView(entry,LinearLayout.LayoutParams(-1,-2))
+        body.addView(button("Find factory diagnosis & diagrams") { results() })
+        body.addView(button("Import text report (.txt, .log, .csv)") { choose(82) })
+        body.addView(text("This Android preview extracts code tokens from text only. PDF report text extraction, CTV decoding, live-reading assessment and automatic Yes/No branching are not implemented. The original factory PDF pages DO open below.",12f,true))
+        body.addView(button("No code? Browse functional checks & sources") { sources() })
+        display(root,body)
+        if((missing.isNotEmpty() || !d.confirmed) && !store.prompted()) {
+            store.markPrompted()
+            prompt=AlertDialog.Builder(this).setTitle("Optional diagnostic setup")
+                .setMessage("Your existing Garage car needs a few details before reliable pack matching. Add them privately, or skip and select a manual pack yourself. VIN is optional. Nothing will be shared automatically.")
+                .setNegativeButton("Skip for now",null).setPositiveButton("Review private details") { _,_ -> safely { editDetails() } }.show()
+        }
+    }
+    private fun editDetails() {
+        val c=car() ?: return;val d=details();val effective=ShedRules.effective(c,d)
+        screen="edit";val root=root("Private · ${c.title}") { home() };val body=column()
+        body.addView(text("Only this phone. Saving here does not edit the shared Garage spec sheet or republish anything. Fields are optional; blank supplements fall back to your existing Garage values.",14f,true))
+        val entries=linkedMapOf<String,EditText>()
+        for((key,label) in ShedRules.labels) {
+            body.addView(text(label,13f,true))
+            if(key=="series") body.addView(text("For this pack use VX Series I or VX Series II; don't infer series from the scanner menu.",12f,true))
+            if(key=="engine") body.addView(text("Examples: 3.8 V6 naturally aspirated / Ecotec L36. Supercharged V6 and V8 need different references.",12f,true))
+            val entry=EditText(this).apply {
+                setText(effective[key].orEmpty());hint="Optional";setTextColor(look.text);setHintTextColor(look.muted)
+                isSingleLine=true;filters=arrayOf(InputFilter.LengthFilter(500))
+                inputType=if(key=="vin") InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
+            }
+            entries[key]=entry;body.addView(entry,LinearLayout.LayoutParams(-1,-2))
+        }
+        body.addView(CheckBox(this).apply { text="Show optional VIN on this screen";setTextColor(look.muted)
+            setOnCheckedChangeListener { _,checked -> entries.getValue("vin").transformationMethod=if(checked) null else android.text.method.PasswordTransformationMethod.getInstance() } })
+        val confirmed=CheckBox(this).apply { text="I checked the actual vehicle, engine and build—not just the scanner's selected menu.";setTextColor(look.text);isChecked=d.confirmed }
+        body.addView(confirmed)
+        body.addView(button("Save private details") {
+            val fields=entries.mapValues { it.value.text.toString().trim() }.filter { (k,v) -> v.isNotBlank() && v!=c.fields[k] }
+            val same=fields==d.fields
+            store.write(c.id,d.copy(fields=fields,confirmed=confirmed.isChecked,pack=if(same) d.pack else ""));home()
+        })
+        body.addView(button("Skip · keep existing details") { home() });display(root,body)
+    }
+    private fun packs() {
+        screen="packs";val root=root("Manual packs") { home() };val body=column()
+        body.addView(text("Available source family",21f));body.addView(text(catalog.getString("title")))
+        body.addView(text("Partial V6 powertrain pack, not the full Holden library. Series II wiring is conditional. No ABS/BCM coverage is claimed. Later bulletins, calibration and cross-referenced chapters may be missing.",14f,true))
+        body.addView(text("Download the supplied ~9 MB ZIP from your private Forge artifact link, then choose it here. No GitHub token or Forge credentials are stored in the app. Workshop PDFs are not in the public repository/APK.",14f,true))
+        body.addView(button(if(importing) "Import in progress…" else "Choose offline manual-pack ZIP") { if(!importing) choose(81) })
+        if(store.installedFolder()!=null) body.addView(button("Use installed pack for this car…") {
+            val c=car() ?: return@button;val d=details();val matched=ShedRules.match(ShedRules.effective(c,d))=="candidate"
+            AlertDialog.Builder(this).setTitle(if(matched) "Use candidate pack?" else "Reference-only selection")
+                .setMessage(if(matched) "This is a source-family match, not verified exact applicability. Check build/calibration and every procedure's prerequisites." else "This pack does not match confirmed vehicle details. You may browse it only as an explicitly UNVERIFIED reference; it is not a procedure recommendation for your car.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Use as reference") { _,_ -> safely { store.write(c.id,d.copy(pack=ShedRules.PACK));home() } }.show()
+        })
+        body.addView(text("The importer accepts only the nine exact indexed PDFs, checks their size and SHA-256, and never executes PDF links or launches. No arbitrary ZIP paths are extracted.",12f,true))
+        display(root,body)
+    }
+    private fun choose(code: Int) {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE);type="*/*";putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        },code)
+    }
+    override fun onActivityResult(requestCode: Int,resultCode: Int,data: Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        val uri=data?.data ?: return
+        if(resultCode!=RESULT_OK || requestCode !in listOf(81,82)) return
+        if(requestCode==81) {
+            if(importing) return;importing=true;message("Checking and importing the offline pack…")
+            worker.execute {
+                val result=runCatching {
+                    val docs=catalog.getJSONObject("documents")
+                    val expected=docs.keys().asSequence().map { id -> val d=docs.getJSONObject(id);ShedPackDocument(id,d.getLong("size"),d.getString("sha256")) }.toList()
+                    val stream=contentResolver.openInputStream(uri) ?: error("Couldn't open that file.")
+                    val output=stream.use { ShedPackImport.install(it,packRoot,expected) }
+                    store.installed(output.name)
+                }
+                runOnUiThread { importing=false;if(!isFinishing && !isDestroyed) { result.fold({ message("Offline pack verified and installed.");safely { home() } },{ message(it.message ?: "Pack could not be installed. Previous selection was kept.") }) } }
+            }
+        } else {
+            worker.execute {
+                val result=runCatching {
+                    val bytes=contentResolver.openInputStream(uri)?.use { stream ->
+                        val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192)
+                        while(true) { val n=stream.read(buffer);if(n<0) break;require(out.size()+n<=1048576) { "Choose a text report smaller than 1 MiB." };out.write(buffer,0,n) };out.toByteArray()
+                    } ?: error("Couldn't read the text report.")
+                    require(!bytes.take(5).toByteArray().contentEquals("%PDF-".toByteArray()) && !bytes.contains(0.toByte())) { "Use a UTF-8 text export. Android PDF-report extraction and CTV decoding are not implemented." }
+                    val decoder=Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    ShedRules.codes(decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()).joinToString("\n")
+                }
+                runOnUiThread { if(!isFinishing && !isDestroyed) result.fold({ input=it;safely { home() };if(it.isEmpty()) message("No supported code tokens found. This does not establish that the car has no faults.") },{ message(it.message ?: "Couldn't import this text report.") }) }
+            }
+        }
+    }
+    private fun selectedPack(): Boolean {
+        if(store.installedFolder()==null || details().pack!=ShedRules.PACK) { message("Choose/import a manual pack for this car first.");packs();return false }
+        return true
+    }
+    private fun warning(body: LinearLayout) {
+        val c=car() ?: return;val d=details()
+        body.addView(text(if(d.confirmed && ShedRules.match(ShedRules.effective(c,d))=="candidate") "Candidate source family for ${c.title}. Exact calibration/bulletins remain unverified; read all precautions and conditions." else "UNVERIFIED REFERENCE ONLY. Vehicle/source applicability has not been confirmed. Do not treat these pages as tailored instructions for this car.",14f))
+    }
+    private fun results() {
+        if(!selectedPack()) return
+        screen="results";val root=root("Code lookup") { home() };val body=column();warning(body)
+        val codes=ShedRules.codes(input);val procedures=catalog.getJSONObject("procedures")
+        if(codes.isEmpty()) body.addView(text("No supported code tokens found. This is not a clean bill of health; use functional checks for symptoms without codes."))
+        for(code in codes) {
+            body.addView(text(code,24f))
+            if(procedures.has(code)) {
+                val p=procedures.getJSONObject(code);body.addView(text(p.getString("title")))
+                body.addView(text(if(p.getBoolean("reviewed")) "Reviewed source links available. Replacement is conditional on diagnosis." else "Automatically indexed by factory DTC headings. Related repair links are not reviewed.",13f,true))
+                body.addView(button("$code · factory tests, diagrams & references") { procedure(code) })
+            } else body.addView(text("NOT COVERED in this pack's code index. This is a coverage limit—not an invalid code and not evidence of no fault. Other engines, ABS/body modules and other manuals need their own mapping.",14f,true))
+        }
+        body.addView(button("Browse factory source chapters") { sources() });display(root,body)
+    }
+    private fun procedure(code: String) {
+        lastCode=code;screen="procedure";val root=root(code+" · factory sources") { results() };val body=column();warning(body)
+        val p=catalog.getJSONObject("procedures").getJSONObject(code);body.addView(text(p.getString("title"),20f))
+        body.addView(text("Follow the factory OBD starting sequence, conditions and test branches. This app does not select the next Yes/No branch or tell you to replace a part.",14f,true))
+        val groups=p.getJSONArray("groups");val c=car()!!;val d=details();val fields=ShedRules.effective(c,d)
+        for(i in 0 until groups.length()) {
+            val group=groups.getJSONObject(i);val doc=group.getString("doc")
+            if(doc=="wiring_vx2" && !(fields["series"].orEmpty().equals("VX Series II",true) && d.confirmed && ShedRules.match(fields)=="candidate")) continue
+            val pages=group.getJSONArray("pages");val list=(0 until pages.length()).map { pages.getInt(it) }
+            body.addView(button(group.getString("title")+" · "+list.joinToString(", ")) { viewer(doc,list,0,group.optString("note")) })
+            if(group.optString("note").isNotBlank()) body.addView(text(group.getString("note"),12f,true))
+        }
+        body.addView(text("Private observations · $code",17f))
+        val notes=EditText(this).apply { setText(d.notes[code].orEmpty());setTextColor(look.text);minLines=3;gravity=Gravity.TOP;filters=arrayOf(InputFilter.LengthFilter(8000));inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE }
+        body.addView(notes,LinearLayout.LayoutParams(-1,-2))
+        body.addView(button("Save observations on this phone") { val latest=details();store.write(c.id,latest.copy(notes=latest.notes+(code to notes.text.toString())));message("Saved privately. No diagnosis or replacement decision was made.") })
+        display(root,body)
+    }
+    private fun sources() {
+        if(!selectedPack()) return
+        lastCode=""
+        screen="sources";val root=root("Factory library") { home() };val body=column();warning(body)
+        body.addView(button("No-code diagnosis & conditioned scan references") { viewer("diagnosis",listOf(24,25,26,27,28),0,"Typical scan values are not hard healthy thresholds. Operating conditions and vehicle applicability matter.") })
+        val docs=catalog.getJSONObject("documents")
+        for(id in docs.keys()) {
+            val d=docs.getJSONObject(id)
+            body.addView(button(d.getString("title")) { viewer(id,listOf(1),0,if(id=="wiring_vx2") "SERIES II ONLY. Browsing a source is not confirmation it applies to this car." else catalog.getString("notice")) })
+        }
+        display(root,body)
+    }
+    private fun viewer(doc: String,pages: List<Int>,index: Int,note: String) {
+        val previous=if(screen=="viewer") if(lastCode.isNotBlank()) "procedure" else "sources" else screen
+        screen="viewer";val root=root("Factory PDF · page ${pages[index]}") { if(previous=="procedure" && lastCode.isNotBlank()) procedure(lastCode) else sources() }
+        val entry=catalog.getJSONObject("documents").getJSONObject(doc)
+        root.addView(text(entry.getString("title"),13f,true))
+        root.addView(text(note.ifBlank { "Read conditions, cross-references and precautions. Replacement is conditional." },12f,true).apply { maxLines=4;ellipsize=android.text.TextUtils.TruncateAt.END;setOnClickListener { AlertDialog.Builder(this@ShedActivity).setMessage(note).setPositiveButton("Close",null).show() } })
+        val image=ShedPageView(this);pageView=image;root.addView(image,LinearLayout.LayoutParams(-1,0,1f))
+        val controls=LinearLayout(this)
+        fun control(title: String,action: ()->Unit) { controls.addView(button(title,action),LinearLayout.LayoutParams(0,dp(48),1f)) }
+        control("−") { image.magnify(1/1.5f) };control("Fit") { image.fit() };control("+") { image.magnify(1.5f) }
+        control("Page…") {
+            val page=EditText(this).apply { inputType=InputType.TYPE_CLASS_NUMBER;hint="1–${entry.getInt("pages")}" }
+            AlertDialog.Builder(this).setTitle("PDF page number").setView(page).setNegativeButton("Cancel",null).setPositiveButton("Open") { _,_ -> safely {
+                val n=page.text.toString().toIntOrNull() ?: error("Enter a PDF page number.");require(n in 1..entry.getInt("pages"));viewer(doc,listOf(n),0,note)
+            } }.show()
+        }
+        root.addView(controls)
+        val nav=LinearLayout(this)
+        nav.addView(button("← Previous") { if(index>0) viewer(doc,pages,index-1,note) else if(pages.size==1 && pages[0]>1) viewer(doc,listOf(pages[0]-1),0,note) }.apply { isEnabled=index>0 || pages.size==1 && pages[0]>1 },LinearLayout.LayoutParams(0,dp(48),1f))
+        nav.addView(button("Next →") { if(index<pages.lastIndex) viewer(doc,pages,index+1,note) else if(pages.size==1 && pages[0]<entry.getInt("pages")) viewer(doc,listOf(pages[0]+1),0,note) }.apply { isEnabled=index<pages.lastIndex || pages.size==1 && pages[0]<entry.getInt("pages") },LinearLayout.LayoutParams(0,dp(48),1f))
+        root.addView(nav);setContentView(root);root.requestApplyInsets();val token=generation
+        worker.execute {
+            val rendered=runCatching {
+                val file=ShedPackImport.resolve(packRoot,store.installedFolder(),doc)
+                ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { pdf ->
+                    require(pages[index] in 1..pdf.pageCount)
+                    pdf.openPage(pages[index]-1).use { page ->
+                        val factor=minOf(2200f/page.width,3200f/page.height)
+                        val bitmap=Bitmap.createBitmap((page.width*factor).toInt().coerceAtLeast(1),(page.height*factor).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(Color.WHITE);page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);bitmap
+                    }
+                } }
+            }
+            runOnUiThread {
+                rendered.fold({ bitmap -> if(token==generation && !isDestroyed && !isFinishing) image.replace(bitmap) else bitmap.recycle() },{ if(token==generation) message(it.message ?: "Couldn't render this factory page.") })
+            }
+        }
+    }
+    @Deprecated("Legacy Android navigation")
+    override fun onBackPressed() { safely { when(screen) { "home" -> finish();"viewer" -> if(lastCode.isNotBlank()) procedure(lastCode) else sources();"procedure" -> results();else -> home() } } }
+    override fun onSaveInstanceState(outState: Bundle) { outState.putString("car",selected);outState.putString("codes",input);super.onSaveInstanceState(outState) }
+    override fun onDestroy() { generation++;prompt?.dismiss();pageView?.release();worker.shutdownNow();super.onDestroy() }
+}
