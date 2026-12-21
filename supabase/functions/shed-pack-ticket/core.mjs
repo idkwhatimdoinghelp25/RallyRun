@@ -62,11 +62,11 @@ export async function handle(request, env, fetcher = fetch) {
     const auth = await remote(`${origin.origin}/auth/v1/user`,{headers:userHeaders});
     if (auth.status !== 200) { await auth.body?.cancel(); return reply(401,"Sign in again to request pack access."); }
     const user = await boundedJson(auth);
-    if (!/^[a-f0-9-]{36}$/.test(user.id || "") || !user.email_confirmed_at || user.is_anonymous === true) return reply(403,"A confirmed account and pack approval are required.");
+    if (!/^[a-f0-9-]{36}$/.test(user.id || "") || !user.email_confirmed_at || user.is_anonymous === true) return reply(403,"Sign in with your confirmed RallyRun sharing account.");
     const grant = await remote(`${origin.origin}/rest/v1/rpc/shed_claim_download`,{
       method:"POST",headers:{...userHeaders,"Content-Type":"application/json"},body:JSON.stringify({pack_model:body.model})});
     if (grant.status !== 200) { await grant.body?.cancel(); return reply(503,"Pack access service is unavailable. Existing packs are unchanged."); }
-    if (await boundedJson(grant) !== true) return reply(403,"Pack access is not approved, has expired, or its request limit was reached. Contact the owner or try later.");
+    if (await boundedJson(grant) !== true) return reply(403,"Complete Ring setup with your confirmed email, or try later if your download limit was reached. No separate pack approval is needed.");
     // User input never selects a repository, asset ID, network origin or upstream URL.
     const githubHeaders = {Authorization:`Bearer ${env.PACK_GITHUB_TOKEN}`,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"RallyRun-private-packs"};
     const repository = await remote(`https://api.github.com/repos/${repo}`,{headers:githubHeaders});

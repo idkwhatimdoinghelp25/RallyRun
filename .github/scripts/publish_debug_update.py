@@ -78,6 +78,28 @@ def main():
             'draft':True,'prerelease':True,'make_latest':'false',
             'body':f'''Debug channel only. Main and its releases are unchanged.
 
+## New in v0.32: private VT/VX/VY reference downloads
+
+Your existing confirmed-email RallyRun sharing (Ring) account IS approval.
+No separate owner allowlist, per-model grant or friendship is required.
+Choose a model in Sh!tbox Shed, select its private download and confirm.
+VT, VX and VY stay separate reference-only libraries; VS stays Coming soon.
+The backend must have the sharing-account migration (202612210002) applied
+and PACK_DOWNLOADS_ENABLED=true. The APK cannot change server settings.
+Private GitHub credentials remain server-side and manuals are not in this APK
+or public repository. Complete ZIP SHA-256 and every PDF are verified before
+activation. Existing manual imports and installed offline references remain.
+Five ticket requests per account/model/hour; failed upstream attempts count.
+There is no global bandwidth/spending cap. Downloads are explicit, never automatic.
+Staging files are retained; cancellation/leaving prevents activation. Issued
+download links and offline copies cannot be recalled. No DRM claim.
+The normal phone test is still required; CI does not certify live service or
+handset lifecycle behavior. An earlier same-feature emulator attempt crashed
+in native bitmap cleanup; its unchanged rerun passed, but cause was not proven.
+No clearing storage, uninstalling, resetting data or live Auth changes required.
+
+## Installation and previous feature notes
+
 Download **{apk_name}**, not a source-code archive. Install over RallyRun Next;
 do not uninstall or clear app storage. Older Preview installs remain separate.
 

@@ -102,7 +102,7 @@ class ShedModelActivity: Activity() {
                 })
             }
         }
-        body.addView(text("Private downloads require your confirmed Ring account, explicit owner approval for that model, and an enabled delivery service. Nothing downloads automatically. Manual ZIP import and installed chapters remain available offline. No repository token or manuals ship in the APK."))
+        body.addView(text("Your confirmed RallyRun sharing (Ring) account gives access to VT, VX and VY reference downloads when the delivery service is enabled. No separate pack approval is needed. Nothing downloads automatically. Manual ZIP import and installed chapters remain available offline. No repository token or manuals ship in the APK."))
         display(root,body)
     }
     private fun readIndex(value:String):JSONObject {
@@ -123,9 +123,9 @@ class ShedModelActivity: Activity() {
         body.addView(text(data.getString("notice")))
         body.addView(button(if(importing) "Pack operation in progress…" else "$value · request private download") {
             if(!importing) {
-                if(!RingClient(this).signedIn()) message("Sign in under Profile → Ring setup first. Pack access also needs the owner's approval; local imports do not require sign-in.")
+                if(!RingClient(this).signedIn()) message("Sign in with your confirmed email under Profile → Ring setup and finish Ring setup first. Your sharing account is your pack access; local imports do not require sign-in.")
                 else AlertDialog.Builder(this).setTitle("Download $value reference pack?")
-                    .setMessage("Download about ${ShedDownloadRules.trusted(value).bytes/1_000_000} MB using your connection. Your account and this model's approval are checked; no VIN, Garage details or diagnostics are sent. The ZIP and every PDF must match this app's index before installation.\n\nKeep this screen open while parked. Leaving stops activation. A time-limited download link is used privately; installed offline copies cannot be recalled. Failed/interrupted staging files are retained privately and consume storage; no automatic deletion is performed.")
+                    .setMessage("Download about ${ShedDownloadRules.trusted(value).bytes/1_000_000} MB using your connection. Your confirmed sharing account and download limit are checked; no separate model approval, VIN, Garage details or diagnostics are required. The ZIP and every PDF must match this app's index before installation.\n\nKeep this screen open while parked. Leaving stops activation. A time-limited download link is used privately; installed offline copies cannot be recalled. Failed/interrupted staging files are retained privately and consume storage; no automatic deletion is performed.")
                     .setNegativeButton("Not now",null).setPositiveButton("Download") { _,_ -> safely { downloadModel(value) } }.show()
             }
         })

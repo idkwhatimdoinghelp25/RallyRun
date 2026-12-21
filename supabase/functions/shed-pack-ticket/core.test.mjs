@@ -42,8 +42,10 @@ test('expired sessions, unconfirmed and anonymous accounts cannot request assets
     const f=fixture(changes);assert.ok([401,403].includes((await handle(request(),env,f.fetcher)).status));assert.equal(f.calls.length,1);
   }
 });
-test('denied entitlement/quota makes no GitHub call',async()=>{
-  const f=fixture({grant:false});assert.equal((await handle(request(),env,f.fetcher)).status,403);assert.equal(f.calls.length,2);
+test('missing Ring setup or exhausted quota makes no GitHub call',async()=>{
+  const f=fixture({grant:false});const result=await handle(request(),env,f.fetcher);
+  assert.equal(result.status,403);assert.equal(f.calls.length,2);
+  assert.match((await result.json()).message,/No separate pack approval/);
 });
 test('repository must remain private on every request',async()=>{
   const f=fixture({private:false});assert.equal((await handle(request(),env,f.fetcher)).status,503);assert.equal(f.calls.length,3);

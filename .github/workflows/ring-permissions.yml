@@ -40,7 +40,7 @@ jobs:
           create role anon nologin;
           create role authenticated nologin;
           create schema auth;
-          create table auth.users(id uuid primary key, email text);
+          create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, is_anonymous boolean default false);
           create function auth.uid() returns uuid language sql stable as $$
             select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid;
           $$;
@@ -60,6 +60,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/my_ring_rls.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/friends_media_rls.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/shed_pack_access.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612210002_shed_ring_account_access.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/shed_ring_account_access.sql
       - name: Verify tests left no fixture accounts
         run: |
           test "$(psql -Atc 'select count(*) from auth.users')" = "0"

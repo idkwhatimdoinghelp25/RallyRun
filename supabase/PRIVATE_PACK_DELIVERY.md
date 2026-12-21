@@ -1,9 +1,9 @@
-# Private model-pack delivery — v0.32 feature preview
+# Private model-pack delivery — v0.32 sharing-account access
 
 ## Deployment status
 
 This directory is implementation source, NOT evidence of a deployed service.
-The migration/function have not been applied to the live account backend.
+Deployment is owner-managed; this source does not establish live backend state.
 `PACK_DOWNLOADS_ENABLED` must be exactly `true`; otherwise all ticket requests fail
 closed. Existing manual imports and installed references continue offline.
 No changes to sign-up, SMTP, friend visibility, live users or existing stores.
@@ -15,9 +15,12 @@ No changes to sign-up, SMTP, friend visibility, live users or existing stores.
    Supabase account origin. Session refresh/storage use the existing Keystore path.
 3. The function verifies the session against Auth's user endpoint and requires
    confirmed, non-anonymous email identity. No client-provided user ID is accepted.
-4. The SQL RPC uses `auth.uid()`, an explicit per-model owner grant, grant expiry/
-   revocation and an atomic five-request-per-user/model window anchored to the
-   first admitted request in an hour. Sign-up or friendship never grants access.
+4. The SQL RPC uses `auth.uid()`, a confirmed non-anonymous email identity in
+   Auth and an existing `ring_accounts` row from normal sharing setup. That
+   sharing account IS approval for VT/VX/VY; no separate model allowlist exists.
+   It enforces an atomic five-request-per-user/model window anchored to the
+   first admitted request in an hour. Friendship is irrelevant; typing someone
+   else's email in a request cannot establish identity or authorize downloads.
    Failed upstream GitHub requests still consume an admission; no auto-retries.
 5. Server-only configuration identifies the repository and immutable asset IDs.
    The repository must still be private; asset name/size/digest must match.
@@ -42,9 +45,10 @@ is added by this code. Platform access logs still need operator review/redaction
   it, put it in analytics or persist it in preferences. This implementation cannot
   shorten GitHub's validity period or recall an issued URL, in-flight transfer or
   offline PDF. Do not claim immediate revocation or DRM.
-- Per-account/model quotas are not global spend protection. Add owner monitoring,
-  alerting and project-wide bandwidth limits before a broad rollout. Sharing
-  approved accounts or links can bypass intended human-level usage restrictions.
+- Per-account/model quotas are not global spend protection. Monitor usage and
+  bandwidth costs. All existing and future confirmed sharing accounts qualify;
+  account signup, shared accounts or links can multiply usage. There is no
+  claim of a project-wide spending cap or per-person restriction.
 - ZIPs/staging PDFs are not automatically deleted, including failed or cancelled
   operations. A complete download temporarily keeps both ZIP and extracted PDFs.
   Cleanup requires a separate, explicit user-confirmed design; never clear storage
@@ -55,14 +59,17 @@ is added by this code. Platform access logs still need operator review/redaction
 - SQL fixtures model Auth/Storage, not the live Supabase environment. Mock HTTP
   tests do not certify Deno deployment, live gateway JWT behavior, GitHub draft
   asset redirects, physical-phone lifecycle, slow-network or download progress UX.
-  Do not enable for ordinary users before a real owner-only end-to-end test.
+  The owner has requested normal in-app testing; physical-phone and live service
+  behavior still need that test and are not certified by CI.
 
 ## Owner-only setup (not executed by CI or the app)
 
-1. Review the additive `migrations/202612210001_shed_pack_access.sql` and apply it
-   once as database owner, after the existing migrations. It creates a new private
-   schema and one authenticated RPC; no user is automatically approved.
-   Stop on conflicts/errors; do not drop/reset anything to make it install.
+1. Fresh installations apply `migrations/202612210001_shed_pack_access.sql`, then
+   `migrations/202612210002_shed_ring_account_access.sql` as database owner.
+   If 001 already exists, apply ONLY 002. The second migration replaces the RPC
+   policy with confirmed sharing-account membership. Former `pack_access` tables
+   and rows are retained untouched but no longer consulted. No manual grants are
+   required. Stop on errors; never drop/reset anything to make it install.
 2. In Supabase function secrets, set `PACK_DOWNLOADS_ENABLED=false`,
    `PACK_GITHUB_REPOSITORY` (exact owner/repository, including any trailing dot),
    `PACK_GITHUB_TOKEN` (a separate, fine-grained token with Contents READ ONLY for
@@ -78,33 +85,23 @@ is added by this code. Platform access logs still need operator review/redaction
    Supabase Edge Function deployment. Keep the gateway's JWT validation enabled;
    the handler performs a second live Auth check. Do not change project-wide Auth
    settings, RLS or exposed schemas. Do not expose `shed_private` through PostgREST.
-5. In SQL Editor as owner, grant just the owner's already verified account one
-   model for a short test. Use the actual Auth UUID from the dashboard, not a
-   nickname, email supplied by the app, invite order or first-created account:
-
-   ```sql
-   insert into shed_private.pack_access(user_id,model,expires_at)
-   values ('OWNER_AUTH_UUID'::uuid,'VX',now()+interval '1 day');
-   ```
-
-   The placeholder must be replaced by the owner; never commit actual account IDs.
-   Revoke future tickets without deleting files:
-
-   ```sql
-   update shed_private.pack_access set revoked_at=now()
-   where user_id='OWNER_AUTH_UUID'::uuid and model='VX';
-   ```
-
-6. Temporarily enable `PACK_DOWNLOADS_ENABLED=true` for the owner-only test.
-   Check unauthorized/anonymous/unconfirmed accounts fail, an approved owner gets
+5. No per-model account grants: the existing confirmed sharing account is approval.
+   Sign in and complete normal Ring setup if needed. Never manually confirm an
+   unverified email, invent account IDs or require sharing a profile to qualify.
+   The global safety switch disables future ticket issuance without deleting data;
+   old per-model grant expiry/revocation fields no longer control eligibility.
+6. Enable `PACK_DOWNLOADS_ENABLED=true` for the requested normal app test.
+   Check unauthorized/anonymous/unconfirmed/non-Ring accounts fail, a Ring member gets
    exactly the expected bytes, no secrets appear in logs, leaving/cancelling never
-   activates a pack, other models are denied, then test offline and revoked access.
+   activates a pack, VT/VX/VY have independent quotas, and VS stays unavailable.
+   Test offline use and disable-switch behavior too.
    Monitor request/egress cost. Set the switch back to false on any failure.
 7. Validate upgrades over the existing Next install on a parked physical phone:
    Garage/trips/music remain, manual import still works, model libraries stay
    isolated, errors preserve the previous installed pack, and VS remains unavailable.
-8. Only after those gates decide separately whether to promote a private pack
-   release or publish an APK/update. The feature branch does neither automatically.
+8. The owner explicitly requested publication to the existing debug update channel.
+   Publish only through the same-commit Android and permission CI gates; retain
+   normal Android installation confirmation. Main and stable releases stay untouched.
 
 ## Automated tests
 

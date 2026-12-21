@@ -1,14 +1,18 @@
-# v0.32.0 — private model-download implementation preview
+# v0.32.0 — private model downloads for RallyRun sharing accounts
 
-Feature branch only: user-confirmed, per-model downloads through the existing
-Ring account, with explicit owner-managed access grants. Repository credentials
+User-confirmed, per-model downloads through the existing confirmed-email
+Ring sharing account. Completing Ring setup is approval for VT/VX/VY; no
+separate owner-managed pack grants are required. Repository credentials
 stay server-side. App-pinned ZIP checksums and the existing per-PDF allowlist must
 both pass before a model is activated. No VIN, Garage details or reports are sent.
-Offline imports/browsing remain; VS remains Coming soon. No automatic app release.
+Offline imports/browsing remain; VS remains Coming soon. Downloads and Android
+update installation always require the user's explicit action.
 
-**Not deployed or enabled:** the new additive SQL and Edge Function require owner
-review and an owner-only end-to-end test before private downloads can work. A
-confirmed account alone does not grant access. See
+**Backend setup:** apply both new migrations in order; deployments that already
+applied `202612210001` need only `202612210002_shed_ring_account_access.sql`.
+Deploy the Edge Function with server-only secrets and enable the delivery switch
+deliberately. Never rerun old Ring migrations or reset data. This source is not
+evidence that the live backend has been updated. See
 [`supabase/PRIVATE_PACK_DELIVERY.md`](supabase/PRIVATE_PACK_DELIVERY.md) for setup,
 security boundaries, staging-storage costs, revocation limits and rollout gates.
 Existing ZIPs and failed staging files are not automatically removed.
