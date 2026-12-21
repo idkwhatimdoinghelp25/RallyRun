@@ -1,3 +1,19 @@
+# v0.33.0 — manufacturer-first Model packs
+
+- The entry is simply **Model packs** → manufacturer → model. Holden has the
+  separate VT/VX/VY reference libraries and VS Coming soon. Ford and Toyota are
+  marked Coming soon and cannot open or inherit Holden packs.
+- Original chapter/wiring groups, private pack identities, offline installations,
+  Garage data and the legacy reviewed VX diagnostic preview are unchanged.
+- Failed downloads show a persistent dialog rather than only a toast. The exact
+  disabled-delivery response identifies a server setting; the app never bypasses
+  it. In the deployed Supabase function secrets, `PACK_DOWNLOADS_ENABLED` must be
+  exactly lowercase `true` (no quotes or `NAME=` prefix). Changing the app alone
+  cannot enable server delivery. Keep GitHub credentials server-only.
+- Adds manufacturer-routing unit/device coverage; retains all existing release
+  gates and stall diagnostics. Live backend and phone downloads remain separately
+  verifiable behavior, not inferred from a passing build.
+
 # v0.32.0 — private model downloads for RallyRun sharing accounts
 
 User-confirmed, per-model downloads through the existing confirmed-email

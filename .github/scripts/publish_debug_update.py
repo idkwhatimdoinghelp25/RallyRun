@@ -78,7 +78,19 @@ def main():
             'draft':True,'prerelease':True,'make_latest':'false',
             'body':f'''Debug channel only. Main and its releases are unchanged.
 
-## New in v0.32: private VT/VX/VY reference downloads
+## New in v0.33: manufacturer-first Model packs
+
+The pack entry is now simply Model packs. Browse manufacturer first, then
+model: Holden → VT / VX / VY / VS. Ford and Toyota are explicitly Coming soon;
+they do not expose or substitute Holden content. VS remains Coming soon.
+Existing model installations, original PDF groups (including wiring), verified
+archive identities and legacy diagnostic-preview imports are unchanged.
+Download failures remain visible in a dialog. A server-disabled response now
+clearly identifies a delivery setting, not a sign-in or ZIP problem. This APK
+cannot enable the server: PACK_DOWNLOADS_ENABLED must be exactly true in the
+deployed function secrets. No token rotation, SQL reset or data deletion needed.
+
+## Private VT/VX/VY reference downloads (v0.32)
 
 Your existing confirmed-email RallyRun sharing (Ring) account IS approval.
 No separate owner allowlist, per-model grant or friendship is required.

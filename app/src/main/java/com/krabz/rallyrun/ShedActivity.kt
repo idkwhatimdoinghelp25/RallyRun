@@ -112,7 +112,7 @@ class ShedActivity: Activity() {
         if(missing.isNotEmpty()) body.addView(text("Optional missing details: "+missing.joinToString { ShedRules.labels[it].orEmpty() }+". VIN is never required.",13f,true))
         body.addView(button("Private diagnostic details · add / review") { editDetails() })
         body.addView(text("These supplements, optional VIN, codes and observations stay on this phone. They are not copied into Garage sharing, Friends, cloud records or publication previews. Existing shares are unchanged. Don't paste private identifiers into shared stories/mods.",12f,true))
-        body.addView(button("Model packs · VT / VX / VY / VS") { modelPacks() })
+        body.addView(button("Model packs") { modelPacks() })
         val installed=store.installedFolder()!=null
         if(installed && d.pack.isEmpty() && match=="candidate") store.write(c.id,d.copy(pack=ShedRules.PACK))
         body.addView(text(if(installed) "Offline manual pack installed · 61 factory-heading code sections; 7 have reviewed service links." else "No offline manual pack installed.",16f))
@@ -170,10 +170,10 @@ class ShedActivity: Activity() {
     }
     private fun packs() {
         screen="packs";val root=root("Manual packs") { home() };val body=column()
-        body.addView(button("Model packs · VT / VX / VY / VS") { modelPacks() })
+        body.addView(button("Model packs") { modelPacks() })
         body.addView(text("Legacy VX diagnostic preview",21f));body.addView(text(catalog.getString("title")))
         body.addView(text("Partial V6 powertrain pack, not the full Holden library. Series II wiring is conditional. No ABS/BCM coverage is claimed. Later bulletins, calibration and cross-referenced chapters may be missing.",14f,true))
-        body.addView(text("Import the original ~9 MB diagnostic-preview ZIP here. The new model-pack ZIPs use the separate Model packs screen above. Private automatic pack delivery is not connected yet. No GitHub token or Forge credentials are stored in the app. Workshop PDFs are not in the public repository/APK.",14f,true))
+        body.addView(text("Import the original ~9 MB diagnostic-preview ZIP here. Full model libraries are under Model packs → manufacturer → model, with optional account-based downloads. No GitHub token or Forge credentials are stored in the app. Workshop PDFs are not in the public repository/APK.",14f,true))
         body.addView(button(if(importing) "Import in progress…" else "Choose offline manual-pack ZIP") { if(!importing) choose(81) })
         if(store.installedFolder()!=null) body.addView(button("Use installed pack for this car…") {
             val c=car() ?: return@button;val d=details();val matched=ShedRules.match(ShedRules.effective(c,d))=="candidate"

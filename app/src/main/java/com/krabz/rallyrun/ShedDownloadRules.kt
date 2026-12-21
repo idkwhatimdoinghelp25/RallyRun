@@ -6,6 +6,12 @@ data class ShedDownload(val model:String,val bytes:Long,val sha256:String)
 
 /** App-pinned ZIPs for the recovered release; per-PDF verification remains independent. */
 object ShedDownloadRules {
+    fun failureMessage(message:String?):String = when(message) {
+        "Private downloads are not enabled. Use your existing offline pack." ->
+            "Model-pack downloads are switched off on the server. The server administrator needs to enable delivery. Changing your sign-in or importing another ZIP will not fix this setting. Existing installed packs are unchanged."
+        null -> "Private download failed. Existing packs were kept."
+        else -> message
+    }
     private val packs=mapOf(
         "VT" to ShedDownload("VT",169347233L,"966a76ed672bcbf3d82c260f4c0ce89986038b4b67402735bccc7d7fc37c5f8d"),
         "VX" to ShedDownload("VX",85461111L,"79d9bf551bd359bc44c01d1775a81ca4363fd258b7059198820b6f2e55968bb0"),

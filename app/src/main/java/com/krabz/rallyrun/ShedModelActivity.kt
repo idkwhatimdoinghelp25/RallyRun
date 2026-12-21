@@ -21,6 +21,7 @@ class ShedModelActivity: Activity() {
     private val store by lazy { ShedStore(this) }
     private val packRoot get()=File(noBackupFilesDir,"shed-packs")
     private val worker=Executors.newSingleThreadExecutor()
+    private var manufacturer:String?=null
     private var model:String?=null
     private var index:JSONObject?=null
     private var group:Int?=null
@@ -79,27 +80,45 @@ class ShedModelActivity: Activity() {
         safely { home() }
     }
     private fun home() {
+        manufacturer=null;model=null;index=null;group=null;showingPdf=false;offset=0
+        val root=root("Model packs") { finish() };val body=column()
+        body.addView(text("Choose a manufacturer",24f))
+        body.addView(text("Browse reference libraries by manufacturer, then model. Downloads are optional; installed packs remain available offline."))
+        for(make in ShedPackCatalog.manufacturers) {
+            val available=ShedPackCatalog.availableModels(make.id)
+            body.addView(button(make.name) { manufacturerHome(make.id) }.apply {
+                tag="pack_manufacturer_${make.id}"
+                isEnabled=available.isNotEmpty()
+                if(!isEnabled) alpha=0.55f
+            })
+            body.addView(text(if(available.isEmpty()) "Coming soon · no model packs available yet" else "${available.size} model packs available"))
+        }
+        display(root,body)
+    }
+    private fun manufacturerHome(id:String) {
+        val make=ShedPackCatalog.manufacturer(id)
+        manufacturer=id
         model=null;index=null;group=null;showingPdf=false;offset=0
-        val root=root("Holden model packs") { finish() };val body=column()
+        val root=root(make.name+" model packs") { home() };val body=column()
         val matched=ShedModelRules.model(fields())
         body.addView(text("One model, one pack",24f))
         body.addView(text(if(matched!=null) "Garage model: $matched. Matching is local; VIN is not needed or uploaded." else "No unambiguous model match. Review your private make/model/series details; no pack is guessed."))
         body.addView(text("These are factory-source reference libraries, not complete-coverage promises or automatic diagnosis. Check series, engine, body, transmission and each chapter's conditions. Use while parked."))
-        for(value in ShedModelRules.models) {
+        for(value in make.models) {
             if(value !in ShedModelRules.available) {
-                body.addView(text("Holden $value · Coming soon",20f))
+                body.addView(text("${make.name} $value · Coming soon",20f))
                 body.addView(text("A dedicated workshop-manual set is not available in the supplied library. Accessory/police references are not substituted."))
             } else {
                 val catalog=readIndex(value);val installed=store.modelFolder(value)!=null
-                body.addView(text("Holden $value"+if(value==matched) " · model match" else "",21f))
+                body.addView(text("${make.name} $value"+if(value==matched) " · model match" else "",21f))
                 val megabytes=catalog.getLong("archive_bytes")/1_000_000.0
                 body.addView(text("${catalog.getJSONArray("documents").length()} source PDFs · ${String.format(java.util.Locale.ROOT,"%.1f",megabytes)} MB download · "+if(installed) "Installed" else "Not installed"))
-                body.addView(button("$value · select / import / browse") {
+                body.addView(button(value) {
                     if(ShedModelRules.compatible(fields(),value)) openModel(value)
                     else AlertDialog.Builder(this).setTitle("$value reference only")
                         .setMessage("This is not a model match for the selected Garage car. No vehicle-specific diagnosis is offered. Browse another model only as an explicitly unverified reference.")
                         .setNegativeButton("Cancel",null).setPositiveButton("Browse reference") { _,_ -> safely { openModel(value) } }.show()
-                })
+                }.apply { tag="pack_model_$value" })
             }
         }
         body.addView(text("Your confirmed RallyRun sharing (Ring) account gives access to VT, VX and VY reference downloads when the delivery service is enabled. No separate pack approval is needed. Nothing downloads automatically. Manual ZIP import and installed chapters remain available offline. No repository token or manuals ship in the APK."))
@@ -112,12 +131,14 @@ class ShedModelActivity: Activity() {
         }
     }
     private fun openModel(value:String) {
+        ShedPackCatalog.requireAvailable(manufacturer ?: "holden",value)
+        manufacturer=manufacturer ?: "holden"
         ShedModelRules.requireAvailable(value);model=value;index=readIndex(value);group=null;offset=0;library()
     }
     private fun library() {
         showingPdf=false
         val value=model ?: return;val data=index ?: return
-        val root=root("$value reference library") { if(group!=null) { group=null;offset=0;library() } else home() }
+        val root=root("$value reference library") { if(group!=null) { group=null;offset=0;library() } else manufacturerHome(manufacturer ?: "holden") }
         val body=column()
         body.addView(text(if(ShedModelRules.compatible(fields(),value)) "$value MODEL FAMILY ONLY. Exact variant applicability is unverified." else "OTHER MODEL — UNVERIFIED REFERENCE ONLY.",17f))
         body.addView(text(data.getString("notice")))
@@ -203,7 +224,12 @@ class ShedModelActivity: Activity() {
                     if(downloadCancelled) { message("Download stopped. Existing packs were kept.");safely { home() } }
                     else outcome.fold(
                         { message("$value verified and installed for offline reference.");safely { openModel(value) } },
-                        { message(it.message ?: "Private download failed. Existing packs were kept.");safely { openModel(value) } })
+                        { failure ->
+                            safely { openModel(value) }
+                            AlertDialog.Builder(this).setTitle("Download unavailable")
+                                .setMessage(ShedDownloadRules.failureMessage(failure.message))
+                                .setPositiveButton("OK",null).show()
+                        })
                 }
             }
         }
@@ -245,7 +271,7 @@ class ShedModelActivity: Activity() {
         }
     }
     @Deprecated("Legacy Android navigation")
-    override fun onBackPressed() { if(downloadActive) downloadCancelled=true;safely { when { showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null -> home();else -> finish() } } }
+    override fun onBackPressed() { if(downloadActive) downloadCancelled=true;safely { when { showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null -> manufacturerHome(manufacturer ?: "holden");manufacturer!=null -> home();else -> finish() } } }
     override fun onSaveInstanceState(saved:Bundle) { saved.putString("pending_model",pendingModel);super.onSaveInstanceState(saved) }
     override fun onPause() { if(downloadActive) downloadCancelled=true;super.onPause() }
     override fun onDestroy() { generation++;pageView?.release();worker.shutdownNow();super.onDestroy() }

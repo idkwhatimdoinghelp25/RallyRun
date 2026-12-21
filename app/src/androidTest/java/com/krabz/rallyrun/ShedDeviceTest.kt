@@ -6,6 +6,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.view.View
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -16,6 +17,25 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class ShedDeviceTest {
+    @Test fun manufacturerBrowserSeparatesModelsAndReturnsToManufacturers() {
+        ActivityScenario.launch(ShedModelActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                fun content()=activity.findViewById<View>(android.R.id.content)
+                assertNull(content().findViewWithTag<View>("pack_model_VX"))
+                assertTrue(content().findViewWithTag<View>("pack_manufacturer_holden").isEnabled)
+                assertFalse(content().findViewWithTag<View>("pack_manufacturer_ford").isEnabled)
+                assertFalse(content().findViewWithTag<View>("pack_manufacturer_toyota").isEnabled)
+                content().findViewWithTag<View>("pack_manufacturer_holden").performClick()
+                for(model in listOf("VT","VX","VY")) assertNotNull(content().findViewWithTag<View>("pack_model_$model"))
+                assertNull(content().findViewWithTag<View>("pack_model_VS"))
+                assertNull(content().findViewWithTag<View>("pack_manufacturer_ford"))
+                @Suppress("DEPRECATION")
+                activity.onBackPressed()
+                assertNotNull(content().findViewWithTag<View>("pack_manufacturer_holden"))
+                assertNull(content().findViewWithTag<View>("pack_model_VX"))
+            }
+        }
+    }
     @Test fun privateSupplementsPersistWithoutChangingGarageOrSharedSnapshot() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         ShedStore(context).markPrompted()
