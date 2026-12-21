@@ -29,13 +29,18 @@ jobs:
       PGDATABASE: postgres
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test private pack ticket boundary with synthetic requests
+        run: node --test supabase/functions/shed-pack-ticket/core.test.mjs
       - name: Create isolated Supabase-compatible auth fixture
         run: |
           psql -v ON_ERROR_STOP=1 <<'SQL'
           create role anon nologin;
           create role authenticated nologin;
           create schema auth;
-          create table auth.users(id uuid primary key, email text);
+          create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, is_anonymous boolean default false);
           create function auth.uid() returns uuid language sql stable as $$
             select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid;
           $$;
@@ -51,8 +56,12 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612130001_my_ring.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612130002_friends_media.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612210001_shed_pack_access.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/my_ring_rls.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/friends_media_rls.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/shed_pack_access.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/202612210002_shed_ring_account_access.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/shed_ring_account_access.sql
       - name: Verify tests left no fixture accounts
         run: |
           test "$(psql -Atc 'select count(*) from auth.users')" = "0"

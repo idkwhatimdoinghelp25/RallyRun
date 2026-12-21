@@ -134,6 +134,12 @@ class RingClient(context: Context) {
         val s=session();JSONArray(request("/rest/v1/$table?select=*&$query",token=s.getString("access_token")))
     }
     fun me(): String=synchronized(lock) { session().getString("user_id") }
+    /** Account token goes only to the existing account origin, never to GitHub/CDN. */
+    fun shedPackTicket(model: String): JSONObject=synchronized(lock) {
+        ShedModelRules.requireAvailable(model)
+        val s=session()
+        JSONObject(request("/functions/v1/shed-pack-ticket","POST",JSONObject().put("model",model),s.getString("access_token")))
+    }
     fun publishMedia(postId: String,media: PreparedRingMedia): Unit=synchronized(lock) {
         val s=session();java.util.UUID.fromString(postId)
         require(RingMediaRules.validSize(media.bytes.size.toLong()))
