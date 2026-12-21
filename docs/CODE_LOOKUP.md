@@ -24,6 +24,9 @@ applicability and cross-reference reconciliation still require source review.
 The runtime reconciles every *detected* table row against its generated entry;
 this prevents silent asset row loss, not missed table detection or wrong PDF
 text extraction. A heading match is not a reviewed diagnostic procedure.
+The generator also requires each short description to occur on its exact source
+page after whitespace/CONTINUED normalization. All 1,535 current descriptions
+pass that quotation check; this does not verify their applicability or repair path.
 
 Repeated code rows preserve their original row positions. VY ABS/TCS table page
 84 lists code 73 twice; both descriptions remain separate, with no guessed
@@ -119,7 +122,7 @@ or use a new empty cache directory to re-extract without altering existing data.
 Unit tests cover all actual bundled indexes, source identities/page bounds,
 separate V8/supercharged references, no cross-pack/outside fallback, actual P0012,
 unused slots, numeric report parsing, detected-row reconciliation and invalid
-audit/identity/page rejection. Fifteen Python tests cover parser and asset
+audit/identity/page rejection. Sixteen Python tests cover parser and asset
 regressions. Seven lookup emulator tests require the manual-only UI, ordered
 register/table pagination, stale-selection behavior and both occurrence and
 manual-entry PDF links with recreation. The existing selected-pack test also

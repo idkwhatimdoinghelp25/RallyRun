@@ -36,6 +36,12 @@ class ManualParserTest(unittest.TestCase):
         rows = manual.table_rows('DTC DESCRIPTION\nP0012 No revolutions per minute signal – normal when engine is not\nrunning\nNo\nP0101 Mass Air Flow Out Of Range Yes\n')
         self.assertEqual(rows[0]['description'], 'No revolutions per minute signal – normal when engine is not running')
 
+    def test_wrapped_source_hyphen_is_preserved_and_set_conditions_are_not_truncated_definitions(self):
+        rows = manual.table_rows('DTC DESCRIPTION\n3 Power steering Open Circuit -\nsets when the feedback is low\n4 Power Steering Short Circuit\n')
+        self.assertEqual(rows[0]['description'], 'Power steering Open Circuit')
+        rows = manual.table_rows('DTC DESCRIPTION\n67 Torque Converter Clutch Enable Solenoid Circuit -\nFault\nYes\n69 Converter Clutch Stuck On No\n')
+        self.assertEqual(rows[0]['description'], 'Torque Converter Clutch Enable Solenoid Circuit - Fault')
+
     def test_body_mentions_are_not_heading_definitions(self):
         self.assertEqual(manual.headings('DTC P0101 will set if the voltage is low.\n'), [])
         self.assertEqual(manual.headings('DTC 82 WILL SETS IF\n'), [])

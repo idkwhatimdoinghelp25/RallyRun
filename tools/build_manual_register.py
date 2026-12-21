@@ -27,6 +27,10 @@ def clean(value):
     return ' '.join(value.split()).strip(' -–—:')
 
 
+def quotation(value):
+    return ' '.join(re.sub(r'\s*\(CONTINUED\)', '', value).split())
+
+
 def order(code):
     return (0, int(code), code) if code.isdigit() else (1, code)
 
@@ -76,7 +80,8 @@ def table_rows(text):
     marker = TABLE.search(text[:1800]) or CONTINUED_TABLE.search(text[:1800])
     if marker is None or 'STEP ACTION' in text:
         return []
-    lines = [clean(line) for line in text[marker.end():].splitlines() if line.strip()]
+    # A trailing '-' can be genuine source punctuation at a wrapped line break.
+    lines = [' '.join(line.split()) for line in text[marker.end():].splitlines() if line.strip()]
     rows = []
     for n, line in enumerate(lines):
         # Alarm-trigger history lists are NOT DTCs, even when printed on the same page.
@@ -165,6 +170,10 @@ def build(model, cache):
             entries.append({'code': heading['code'], 'description': heading['description'], 'doc': doc['id'],
                             'context': context, 'table_page': 0, 'heading_pages': sorted({h['page'] for h in candidates if not h['contents'] and (h['code'], h['description']) == key}),
                             'source_row': 0, 'context_warning': '', 'evidence': 'heading'})
+        # Fail closed if extraction changes or combines wording not on its exact source page.
+        for entry in (e for e in entries if e['doc'] == doc['id']):
+            source_pages = [entry['table_page']] if entry['table_page'] else entry['heading_pages']
+            assert any(quotation(entry['description']) in quotation(pages[n-1]) for n in source_pages), (doc['source'], entry['code'])
     entries.sort(key=lambda e: (order(e['code']), e['doc'], e['table_page'], e['description']))
     identity = '\n'.join(d['id'] + ':' + d['sha256'] for d in documents)
     output = {'schema': 1, 'pack_id': catalog['id'], 'model': model,
