@@ -1,3 +1,18 @@
+# v0.32.0 — private model-download implementation preview
+
+Feature branch only: user-confirmed, per-model downloads through the existing
+Ring account, with explicit owner-managed access grants. Repository credentials
+stay server-side. App-pinned ZIP checksums and the existing per-PDF allowlist must
+both pass before a model is activated. No VIN, Garage details or reports are sent.
+Offline imports/browsing remain; VS remains Coming soon. No automatic app release.
+
+**Not deployed or enabled:** the new additive SQL and Edge Function require owner
+review and an owner-only end-to-end test before private downloads can work. A
+confirmed account alone does not grant access. See
+[`supabase/PRIVATE_PACK_DELIVERY.md`](supabase/PRIVATE_PACK_DELIVERY.md) for setup,
+security boundaries, staging-storage costs, revocation limits and rollout gates.
+Existing ZIPs and failed staging files are not automatically removed.
+
 # v0.31.0 — separate Holden model reference packs
 
 - **VT**, **VX**, and **VY** each have their own model pack, original-source chapter

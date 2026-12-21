@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
-/** Local, model-separated source browser. No account, network or social-publication calls. */
+/** Model-separated reference browser. Only an explicit download uses account/network access. */
 class ShedModelActivity: Activity() {
     private val look get()=Appearance(this)
     private val store by lazy { ShedStore(this) }
@@ -28,6 +28,8 @@ class ShedModelActivity: Activity() {
     private var showingPdf=false
     private var generation=0
     private var importing=false
+    @Volatile private var downloadCancelled=false
+    @Volatile private var downloadActive=false
     private var pendingModel:String?=null
     private var pageView:ShedPageView?=null
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -97,7 +99,7 @@ class ShedModelActivity: Activity() {
                 })
             }
         }
-        body.addView(text("Private automatic downloads are coming soon. For this test build, import the exact model ZIP supplied privately by the owner. Public GitHub users cannot obtain private packs from this app; no repository token or manuals ship in the APK."))
+        body.addView(text("Private downloads require your confirmed Ring account, explicit owner approval for that model, and an enabled delivery service. Nothing downloads automatically. Manual ZIP import and installed chapters remain available offline. No repository token or manuals ship in the APK."))
         display(root,body)
     }
     private fun readIndex(value:String):JSONObject {
@@ -116,6 +118,14 @@ class ShedModelActivity: Activity() {
         val body=column()
         body.addView(text(if(ShedModelRules.compatible(fields(),value)) "$value MODEL FAMILY ONLY. Exact variant applicability is unverified." else "OTHER MODEL — UNVERIFIED REFERENCE ONLY.",17f))
         body.addView(text(data.getString("notice")))
+        body.addView(button(if(importing) "Pack operation in progress…" else "$value · request private download") {
+            if(!importing) {
+                if(!RingClient(this).signedIn()) message("Sign in under Profile → Ring setup first. Pack access also needs the owner's approval; local imports do not require sign-in.")
+                else AlertDialog.Builder(this).setTitle("Download $value reference pack?")
+                    .setMessage("Download about ${ShedDownloadRules.trusted(value).bytes/1_000_000} MB using your connection. Your account and this model's approval are checked; no VIN, Garage details or diagnostics are sent. The ZIP and every PDF must match this app's index before installation.\n\nKeep this screen open while parked. Leaving stops activation. A time-limited download link is used privately; installed offline copies cannot be recalled. Failed/interrupted staging files are retained privately and consume storage; no automatic deletion is performed.")
+                    .setNegativeButton("Not now",null).setPositiveButton("Download") { _,_ -> safely { downloadModel(value) } }.show()
+            }
+        })
         body.addView(button(if(importing) "Import in progress…" else "$value · import verified model ZIP") {
             if(!importing) {
                 pendingModel=value
@@ -167,6 +177,30 @@ class ShedModelActivity: Activity() {
             } }
         }
     }
+    private fun downloadModel(value:String) {
+        check(!importing)
+        val trip=TripStore(this).read()
+        check(trip.active==null && trip.pending==null && !WalkingService.running && WalkingStore(this).read()==null) { "Finish and review your drive/walk first." }
+        importing=true;downloadActive=true;downloadCancelled=false
+        message("Downloading and verifying $value. Keep this screen open while parked…")
+        worker.execute {
+            val outcome=runCatching {
+                val rows=readIndex(value).getJSONArray("documents")
+                val expected=(0 until rows.length()).map { rows.getJSONObject(it).let { d -> ShedPackDocument(d.getString("id"),d.getLong("size"),d.getString("sha256")) } }
+                val archive=ShedPackDownload(this).fetch(value,expected.sumOf { it.size }) { downloadCancelled }
+                check(!downloadCancelled) { "Download stopped. Previous packs were kept." }
+                val directory=archive.inputStream().use { ShedPackImport.install(it,packRoot,expected) }
+                check(!downloadCancelled && !Thread.currentThread().isInterrupted) { "Installation stopped. Previous packs were kept." }
+                store.installModel(value,directory.name)
+            }
+            runOnUiThread {
+                importing=false;downloadActive=false
+                if(!isFinishing && !isDestroyed && !downloadCancelled) outcome.fold(
+                    { message("$value verified and installed for offline reference.");safely { openModel(value) } },
+                    { message(it.message ?: "Private download failed. Existing packs were kept.") })
+            }
+        }
+    }
     private fun viewer(doc:JSONObject,page:Int) {
         val value=model ?: return
         require(page in 1..doc.getInt("pages"));showingPdf=true
@@ -206,5 +240,6 @@ class ShedModelActivity: Activity() {
     @Deprecated("Legacy Android navigation")
     override fun onBackPressed() { safely { when { showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null -> home();else -> finish() } } }
     override fun onSaveInstanceState(saved:Bundle) { saved.putString("pending_model",pendingModel);super.onSaveInstanceState(saved) }
+    override fun onPause() { if(downloadActive) downloadCancelled=true;super.onPause() }
     override fun onDestroy() { generation++;pageView?.release();worker.shutdownNow();super.onDestroy() }
 }
