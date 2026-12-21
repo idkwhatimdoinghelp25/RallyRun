@@ -19,7 +19,9 @@ trap cleanup EXIT
 # Report test starts while Gradle is waiting, not just once a test finishes.
 tail -n +1 -F device-test-diagnostics/logcat.txt &
 tail_pid=$!
-trap 'kill "$tail_pid" 2>/dev/null || true; cleanup' EXIT
+python3 .github/scripts/watch_device_tests.py &
+watchdog_pid=$!
+trap 'kill "$watchdog_pid" "$tail_pid" 2>/dev/null || true; wait "$watchdog_pid" 2>/dev/null || true; cleanup' EXIT
 timeout --signal=TERM --kill-after=20s 8m \
   gradle :app:connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.timeout_msec=60000 \
