@@ -30,6 +30,7 @@
         </service>
         <activity android:name=".MainActivity" android:exported="false" />
         <activity android:name=".ShedActivity" android:exported="false" />
+        <activity android:name=".ShedModelActivity" android:exported="false" />
         <service android:name=".WalkingService" android:exported="false" android:foregroundServiceType="location" android:stopWithTask="false" />
         <activity android:name=".SplashActivity" android:exported="true">
             <intent-filter>

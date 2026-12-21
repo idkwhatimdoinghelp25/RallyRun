@@ -89,6 +89,7 @@ class ShedActivity: Activity() {
         body.addView(text("Use while parked, with the vehicle secured. A code is not a failed-part verdict. No live vehicle connection or automatic repair decisions.",14f,true))
         if(cars.isEmpty()) {
             body.addView(text("Add your car in Profile → Garage first. This feature reuses that car; it doesn't create a second garage."))
+            body.addView(button("Browse model packs") { modelPacks() })
             body.addView(button("Return to RallyRun") { finish() });display(root,body);return
         }
         val names=cars.map { it.title }
@@ -111,6 +112,7 @@ class ShedActivity: Activity() {
         if(missing.isNotEmpty()) body.addView(text("Optional missing details: "+missing.joinToString { ShedRules.labels[it].orEmpty() }+". VIN is never required.",13f,true))
         body.addView(button("Private diagnostic details · add / review") { editDetails() })
         body.addView(text("These supplements, optional VIN, codes and observations stay on this phone. They are not copied into Garage sharing, Friends, cloud records or publication previews. Existing shares are unchanged. Don't paste private identifiers into shared stories/mods.",12f,true))
+        body.addView(button("Model packs · VT / VX / VY / VS") { modelPacks() })
         val installed=store.installedFolder()!=null
         if(installed && d.pack.isEmpty() && match=="candidate") store.write(c.id,d.copy(pack=ShedRules.PACK))
         body.addView(text(if(installed) "Offline manual pack installed · 61 factory-heading code sections; 7 have reviewed service links." else "No offline manual pack installed.",16f))
@@ -168,9 +170,10 @@ class ShedActivity: Activity() {
     }
     private fun packs() {
         screen="packs";val root=root("Manual packs") { home() };val body=column()
-        body.addView(text("Available source family",21f));body.addView(text(catalog.getString("title")))
+        body.addView(button("Model packs · VT / VX / VY / VS") { modelPacks() })
+        body.addView(text("Legacy VX diagnostic preview",21f));body.addView(text(catalog.getString("title")))
         body.addView(text("Partial V6 powertrain pack, not the full Holden library. Series II wiring is conditional. No ABS/BCM coverage is claimed. Later bulletins, calibration and cross-referenced chapters may be missing.",14f,true))
-        body.addView(text("Download the supplied ~9 MB ZIP from your private Forge artifact link, then choose it here. No GitHub token or Forge credentials are stored in the app. Workshop PDFs are not in the public repository/APK.",14f,true))
+        body.addView(text("Import the original ~9 MB diagnostic-preview ZIP here. The new model-pack ZIPs use the separate Model packs screen above. Private automatic pack delivery is not connected yet. No GitHub token or Forge credentials are stored in the app. Workshop PDFs are not in the public repository/APK.",14f,true))
         body.addView(button(if(importing) "Import in progress…" else "Choose offline manual-pack ZIP") { if(!importing) choose(81) })
         if(store.installedFolder()!=null) body.addView(button("Use installed pack for this car…") {
             val c=car() ?: return@button;val d=details();val matched=ShedRules.match(ShedRules.effective(c,d))=="candidate"
@@ -180,6 +183,9 @@ class ShedActivity: Activity() {
         })
         body.addView(text("The importer accepts only the nine exact indexed PDFs, checks their size and SHA-256, and never executes PDF links or launches. No arbitrary ZIP paths are extracted.",12f,true))
         display(root,body)
+    }
+    private fun modelPacks() {
+        startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected))
     }
     private fun choose(code: Int) {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -227,6 +233,13 @@ class ShedActivity: Activity() {
         body.addView(text(if(d.confirmed && ShedRules.match(ShedRules.effective(c,d))=="candidate") "Candidate source family for ${c.title}. Exact calibration/bulletins remain unverified; read all precautions and conditions." else "UNVERIFIED REFERENCE ONLY. Vehicle/source applicability has not been confirmed. Do not treat these pages as tailored instructions for this car.",14f))
     }
     private fun results() {
+        val selectedCar=car() ?: return
+        if(ShedRules.match(ShedRules.effective(selectedCar,details()))!="candidate") {
+            AlertDialog.Builder(this).setTitle("VX V6 diagnostic map only")
+                .setMessage("These code-to-page links are only indexed for the VX naturally aspirated V6 source family. VT, VY, VS and other engines are not substituted. Browse your separate model pack as a reference; model-specific code maps are coming soon.")
+                .setNegativeButton("Back",null).setPositiveButton("Model packs") { _,_ -> safely { modelPacks() } }.show()
+            return
+        }
         if(!selectedPack()) return
         screen="results";val root=root("Code lookup") { home() };val body=column();warning(body)
         val codes=ShedRules.codes(input);val procedures=catalog.getJSONObject("procedures")

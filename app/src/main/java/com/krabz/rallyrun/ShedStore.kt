@@ -24,6 +24,16 @@ class ShedStore(context: Context) {
     fun selectedCar()=prefs.getString("selected_car",null)
     fun selectCar(id: String) { key(id);prefs.edit().putString("selected_car",id).apply() }
     fun installedFolder()=prefs.getString("installed_folder",null)
+    fun modelFolder(model: String): String? { ShedModelRules.requireAvailable(model);return prefs.getString("model_folder_$model",null) }
+    fun installModel(model: String,folder: String) {
+        ShedModelRules.requireAvailable(model)
+        require(folder.matches(Regex("pack-[a-f0-9-]{36}")))
+        val key="model_folder_$model";val prior=prefs.getString(key,null)
+        if(!prefs.edit().putString(key,folder).commit()) {
+            prefs.edit().putString(key,prior).commit();error("Could not activate this model pack; previous selection was kept.")
+        }
+        check(prefs.getString(key,null)==folder)
+    }
     fun installed(folder: String) {
         val prior=prefs.getString("installed_folder",null)
         if(!prefs.edit().putString("installed_folder",folder).commit()) {
@@ -39,8 +49,10 @@ data class ShedPackDocument(val id: String,val size: Long,val sha256: String)
 /** Exact allowlist + per-file byte limit and digest; no path from the ZIP is used as a filesystem path. */
 object ShedPackImport {
     fun install(input: InputStream, root: File, expected: List<ShedPackDocument>): File {
-        require(expected.isNotEmpty() && expected.size<=20)
-        require(expected.all { it.id.matches(Regex("[a-z0-9_]+")) && it.size in 1..15000000 && it.sha256.matches(Regex("[a-f0-9]{64}")) })
+        require(expected.isNotEmpty() && expected.size<=1000)
+        require(expected.all { it.id.matches(Regex("[a-z0-9_]{1,80}")) && it.size in 1..67108864 && it.sha256.matches(Regex("[a-f0-9]{64}")) })
+        require(expected.sumOf { it.size }<=805306368) { "Model pack is too large." }
+        require(expected.map { it.id }.distinct().size==expected.size) { "Duplicate document in the trusted pack index." }
         root.mkdirs();val output=File(root,"pack-"+UUID.randomUUID().toString())
         check(output.mkdir()) { "Couldn't create private manual-pack storage." }
         val docs=expected.associateBy { it.id+".pdf" };require(docs.size==expected.size)

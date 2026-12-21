@@ -39,6 +39,21 @@ class ShedDeviceTest {
         val pages=p.getJSONArray("groups").getJSONObject(1).getJSONArray("pages")
         assertEquals(listOf(105,106,107),(0 until pages.length()).map { pages.getInt(it) })
         assertFalse(context.assets.list("shed")!!.any { it.endsWith(".pdf") })
+        val models=listOf("VT" to 286,"VX" to 463,"VY" to 678)
+        for((model,count) in models) {
+            val data=context.assets.open("shed/model-${model.lowercase(java.util.Locale.ROOT)}.json").bufferedReader().use { JSONObject(it.readText()) }
+            assertEquals(model,data.getString("model"));assertEquals("reference",data.getString("status"))
+            assertEquals(count,data.getJSONArray("documents").length())
+            assertFalse(data.has("source_artifact_lineage"))
+            assertTrue(data.getLong("archive_bytes")>0)
+        }
+        assertFalse("VS" in ShedModelRules.available)
+        val storage=ShedStore(context)
+        val oldPreview=storage.installedFolder()
+        val vt="pack-"+UUID.randomUUID().toString();val vx="pack-"+UUID.randomUUID().toString()
+        storage.installModel("VT",vt);storage.installModel("VX",vx)
+        assertEquals(vt,storage.modelFolder("VT"));assertEquals(vx,storage.modelFolder("VX"))
+        assertEquals(oldPreview,storage.installedFolder())
     }
     @Test fun nativePdfRasterAndZoomUseLocalStaticContent() {
         val instrument=InstrumentationRegistry.getInstrumentation();val context=instrument.targetContext

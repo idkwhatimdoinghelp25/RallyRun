@@ -1,3 +1,28 @@
+# v0.31.0 — separate Holden model reference packs
+
+- **VT**, **VX**, and **VY** each have their own model pack, original-source chapter
+  index, isolated installation slot, and local static PDF reader. **VS: Coming soon**.
+- Source references: VT 286 PDFs, VX 463 PDFs, VY 678 PDFs. These counts do not
+  certify completeness or applicability to every engine, body, trim or calibration.
+  Combined-model and variant-specific source folders remain explicitly labelled.
+- Model matching uses private Garage supplements locally. No VIN is required or
+  sent to a service. A conflicting model/series is never guessed. Browsing another
+  model requires an explicit reference-only warning.
+- These larger model reference packs are separate from the original nine-PDF VX
+  diagnostic preview. Reviewed VX code links are not reused as VT/VY/VS diagnoses.
+  Model-specific guided code maps beyond that preview are coming soon.
+- Full model imports are streamed, require the exact app-indexed original PDFs,
+  check byte lengths/SHA-256, cap documents and expanded size, and activate only
+  after complete verification. Existing packs and Garage data are not deleted.
+- **Private automatic downloads are not connected yet.** This build imports model
+  ZIPs supplied privately by the owner. No token, PDFs, private source-artifact path,
+  or working private download URL is bundled in this public repository or APK.
+  The private GitHub destination must be verified before any manual upload; an
+  authenticated delivery backend is still required for access by ordinary app users.
+- No automatic release or updater promotion from the feature branch. Validate the
+  build in CI and on a parked physical phone before wider use. Do not uninstall or
+  clear storage to upgrade RallyRun Next.
+
 # RallyRun — Android prototype
 
 ## Version 0.30 integration preview — Sh!tbox Shed

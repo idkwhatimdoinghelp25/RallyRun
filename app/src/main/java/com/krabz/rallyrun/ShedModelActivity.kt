@@ -1,0 +1,210 @@
+package com.krabz.rallyrun
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.text.InputType
+import android.view.Gravity
+import android.widget.*
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+/** Local, model-separated source browser. No account, network or social-publication calls. */
+class ShedModelActivity: Activity() {
+    private val look get()=Appearance(this)
+    private val store by lazy { ShedStore(this) }
+    private val packRoot get()=File(noBackupFilesDir,"shed-packs")
+    private val worker=Executors.newSingleThreadExecutor()
+    private var model:String?=null
+    private var index:JSONObject?=null
+    private var group:Int?=null
+    private var offset=0
+    private var showingPdf=false
+    private var generation=0
+    private var importing=false
+    private var pendingModel:String?=null
+    private var pageView:ShedPageView?=null
+    private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+    private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+    private fun text(value:String,size:Float=15f)=TextView(this).apply {
+        text=value;textSize=size;setTextColor(look.text);typeface=look.font(size>=20)
+        setPadding(0,dp(7),0,dp(7));setTextIsSelectable(true)
+    }
+    private fun message(value:String) { if(!isFinishing && !isDestroyed) Toast.makeText(this,value,Toast.LENGTH_LONG).show() }
+    private fun safely(action:()->Unit) { try { action() } catch(e:Exception) { message(e.message ?: "Could not open this source. Nothing was replaced.") } }
+    private fun button(value:String,action:()->Unit)=Button(this).apply {
+        text=value;isAllCaps=false;minHeight=dp(48);setTextColor(look.accentText)
+        backgroundTintList=android.content.res.ColorStateList.valueOf(look.accent)
+        setOnClickListener { safely(action) }
+    }
+    private fun root(title:String,back:()->Unit):LinearLayout {
+        generation++;pageView?.release();pageView=null
+        return column().apply {
+            background=look.backdrop()
+            setOnApplyWindowInsetsListener { v,i -> v.setPadding(dp(16)+i.systemWindowInsetLeft,dp(8)+i.systemWindowInsetTop,dp(16)+i.systemWindowInsetRight,dp(8)+i.systemWindowInsetBottom);i }
+            addView(LinearLayout(this@ShedModelActivity).apply {
+                gravity=Gravity.CENTER_VERTICAL
+                addView(text(title,22f),LinearLayout.LayoutParams(0,-2,1f))
+                addView(button("Back",back),LinearLayout.LayoutParams(dp(80),-2))
+            })
+        }
+    }
+    private fun display(root:LinearLayout,body:LinearLayout) {
+        root.addView(ScrollView(this).apply { addView(body) },LinearLayout.LayoutParams(-1,0,1f))
+        setContentView(root);root.requestApplyInsets()
+    }
+    private fun fields():Map<String,String> {
+        val id=intent.getStringExtra("car_id") ?: return emptyMap()
+        val car=PersonalStore(this).read().cars.firstOrNull { it.id==id } ?: return emptyMap()
+        return ShedRules.effective(car,store.read(id))
+    }
+    override fun onCreate(saved:Bundle?) {
+        super.onCreate(saved)
+        val trip=TripStore(this).read()
+        if(trip.active!=null || trip.pending!=null || WalkingService.running || WalkingStore(this).read()!=null) {
+            message("Finish and review your drive/walk before browsing manuals while parked.");finish();return
+        }
+        pendingModel=saved?.getString("pending_model")
+        safely { home() }
+    }
+    private fun home() {
+        model=null;index=null;group=null;showingPdf=false;offset=0
+        val root=root("Holden model packs") { finish() };val body=column()
+        val matched=ShedModelRules.model(fields())
+        body.addView(text("One model, one pack",24f))
+        body.addView(text(if(matched!=null) "Garage model: $matched. Matching is local; VIN is not needed or uploaded." else "No unambiguous model match. Review your private make/model/series details; no pack is guessed."))
+        body.addView(text("These are factory-source reference libraries, not complete-coverage promises or automatic diagnosis. Check series, engine, body, transmission and each chapter's conditions. Use while parked."))
+        for(value in ShedModelRules.models) {
+            if(value !in ShedModelRules.available) {
+                body.addView(text("Holden $value · Coming soon",20f))
+                body.addView(text("A dedicated workshop-manual set is not available in the supplied library. Accessory/police references are not substituted."))
+            } else {
+                val catalog=readIndex(value);val installed=store.modelFolder(value)!=null
+                body.addView(text("Holden $value"+if(value==matched) " · model match" else "",21f))
+                val megabytes=catalog.getLong("archive_bytes")/1_000_000.0
+                body.addView(text("${catalog.getJSONArray("documents").length()} source PDFs · ${String.format(java.util.Locale.ROOT,"%.1f",megabytes)} MB download · "+if(installed) "Installed" else "Not installed"))
+                body.addView(button("$value · select / import / browse") {
+                    if(ShedModelRules.compatible(fields(),value)) openModel(value)
+                    else AlertDialog.Builder(this).setTitle("$value reference only")
+                        .setMessage("This is not a model match for the selected Garage car. No vehicle-specific diagnosis is offered. Browse another model only as an explicitly unverified reference.")
+                        .setNegativeButton("Cancel",null).setPositiveButton("Browse reference") { _,_ -> safely { openModel(value) } }.show()
+                })
+            }
+        }
+        body.addView(text("Private automatic downloads are coming soon. For this test build, import the exact model ZIP supplied privately by the owner. Public GitHub users cannot obtain private packs from this app; no repository token or manuals ship in the APK."))
+        display(root,body)
+    }
+    private fun readIndex(value:String):JSONObject {
+        ShedModelRules.requireAvailable(value)
+        return assets.open("shed/model-${value.lowercase(java.util.Locale.ROOT)}.json").bufferedReader().use { JSONObject(it.readText()) }.also {
+            require(it.getInt("schema_version")==1 && it.getString("model")==value && it.getString("status")=="reference")
+        }
+    }
+    private fun openModel(value:String) {
+        ShedModelRules.requireAvailable(value);model=value;index=readIndex(value);group=null;offset=0;library()
+    }
+    private fun library() {
+        showingPdf=false
+        val value=model ?: return;val data=index ?: return
+        val root=root("$value reference library") { if(group!=null) { group=null;offset=0;library() } else home() }
+        val body=column()
+        body.addView(text(if(ShedModelRules.compatible(fields(),value)) "$value MODEL FAMILY ONLY. Exact variant applicability is unverified." else "OTHER MODEL — UNVERIFIED REFERENCE ONLY.",17f))
+        body.addView(text(data.getString("notice")))
+        body.addView(button(if(importing) "Import in progress…" else "$value · import verified model ZIP") {
+            if(!importing) {
+                pendingModel=value
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE);type="*/*";putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },91)
+            }
+        })
+        if(store.modelFolder(value)==null) body.addView(text("Import this model's ZIP to open its chapters. Importing cannot activate another model's archive or replace the old VX diagnostic preview."))
+        val groups=data.getJSONArray("groups")
+        if(group==null) {
+            for(i in 0 until groups.length()) {
+                val row=groups.getJSONObject(i)
+                body.addView(button(row.getString("title")) { group=row.getInt("id");offset=0;library() })
+            }
+        } else {
+            body.addView(text(groups.getJSONObject(group!!).getString("title"),20f))
+            val rows=data.getJSONArray("documents")
+            val docs=(0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.getInt("group")==group }
+            for(doc in docs.drop(offset).take(35)) {
+                body.addView(button(doc.getString("source")+"\n"+doc.getString("title")) {
+                    if(store.modelFolder(value)==null) message("Import the $value model ZIP first.") else viewer(doc,1)
+                })
+            }
+            body.addView(text("Chapters ${if(docs.isEmpty()) 0 else offset+1}–${minOf(offset+35,docs.size)} of ${docs.size}. Original PDF index links are not executed; use this chapter list."))
+            if(offset>0) body.addView(button("Previous chapters") { offset=(offset-35).coerceAtLeast(0);library() })
+            if(offset+35<docs.size) body.addView(button("Next chapters") { offset+=35;library() })
+        }
+        display(root,body)
+    }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,result:Intent?) {
+        super.onActivityResult(requestCode,resultCode,result)
+        if(requestCode!=91 || resultCode!=RESULT_OK || importing) return
+        val uri=result?.data ?: return;val target=pendingModel ?: return
+        importing=true;message("Verifying the $target model pack. Keep this screen open…")
+        worker.execute {
+            val outcome=runCatching {
+                val rows=readIndex(target).getJSONArray("documents")
+                val expected=(0 until rows.length()).map { rows.getJSONObject(it).let { d -> ShedPackDocument(d.getString("id"),d.getLong("size"),d.getString("sha256")) } }
+                packRoot.mkdirs()
+                require(packRoot.usableSpace>expected.sumOf { it.size }+20_000_000) { "Not enough phone storage for this model pack. Existing packs were kept." }
+                val stream=contentResolver.openInputStream(uri) ?: error("Could not open this ZIP.")
+                val directory=stream.use { ShedPackImport.install(it,packRoot,expected) }
+                store.installModel(target,directory.name)
+            }
+            runOnUiThread { importing=false;if(!isFinishing && !isDestroyed) {
+                outcome.fold({ message("$target model pack verified and installed.");safely { openModel(target) } },{ message(it.message ?: "Model import failed; existing packs were kept.") })
+            } }
+        }
+    }
+    private fun viewer(doc:JSONObject,page:Int) {
+        val value=model ?: return
+        require(page in 1..doc.getInt("pages"));showingPdf=true
+        val root=root("$value · page $page / ${doc.getInt("pages")}") { library() }
+        root.addView(text("REFERENCE ONLY · "+doc.getString("source"),12f))
+        root.addView(text("Check this chapter's actual model, series, engine and equipment. A pack/model match is not procedure applicability.",12f))
+        val image=ShedPageView(this);pageView=image;root.addView(image,LinearLayout.LayoutParams(-1,0,1f))
+        val controls=LinearLayout(this)
+        fun control(label:String,action:()->Unit) { controls.addView(button(label,action),LinearLayout.LayoutParams(0,dp(48),1f)) }
+        control("−") { image.magnify(1/1.5f) };control("Fit") { image.fit() };control("+") { image.magnify(1.5f) }
+        control("Page…") {
+            val entry=EditText(this).apply { inputType=InputType.TYPE_CLASS_NUMBER;hint="1–${doc.getInt("pages")}" }
+            AlertDialog.Builder(this).setTitle("PDF page").setView(entry).setNegativeButton("Cancel",null)
+                .setPositiveButton("Open") { _,_ -> safely { viewer(doc,entry.text.toString().toIntOrNull() ?: error("Enter a page number.")) } }.show()
+        }
+        root.addView(controls)
+        val navigation=LinearLayout(this)
+        navigation.addView(button("Previous") { viewer(doc,page-1) }.apply { isEnabled=page>1 },LinearLayout.LayoutParams(0,dp(48),1f))
+        navigation.addView(button("Next") { viewer(doc,page+1) }.apply { isEnabled=page<doc.getInt("pages") },LinearLayout.LayoutParams(0,dp(48),1f))
+        root.addView(navigation);setContentView(root);root.requestApplyInsets();val token=generation
+        worker.execute {
+            val rendered=runCatching {
+                val file=ShedPackImport.resolve(packRoot,store.modelFolder(value),doc.getString("id"))
+                ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { pdf ->
+                    require(pdf.pageCount==doc.getInt("pages"))
+                    pdf.openPage(page-1).use { source ->
+                        val scale=minOf(2200f/source.width,3200f/source.height)
+                        Bitmap.createBitmap((source.width*scale).toInt().coerceAtLeast(1),(source.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888).also {
+                            it.eraseColor(Color.WHITE);source.render(it,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        }
+                    }
+                } }
+            }
+            runOnUiThread { rendered.fold({ bitmap -> if(token==generation && !isFinishing && !isDestroyed) image.replace(bitmap) else bitmap.recycle() },{ if(token==generation) message(it.message ?: "Could not render this page.") }) }
+        }
+    }
+    @Deprecated("Legacy Android navigation")
+    override fun onBackPressed() { safely { when { showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null -> home();else -> finish() } } }
+    override fun onSaveInstanceState(saved:Bundle) { saved.putString("pending_model",pendingModel);super.onSaveInstanceState(saved) }
+    override fun onDestroy() { generation++;pageView?.release();worker.shutdownNow();super.onDestroy() }
+}
