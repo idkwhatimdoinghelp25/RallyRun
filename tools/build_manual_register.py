@@ -142,13 +142,19 @@ def build(model, cache):
                     table_context = page_context(text, context)
                     tables.append({'doc': doc['id'], 'page': page, 'context': table_context,
                                    'codes': [r['code'] for r in rs]})
-                    for row in rs:
+                    for row_number, row in enumerate(rs, 1):
                         heading_pages = sorted({h['page'] for h in candidates if not h['contents'] and h['code'] == row['code']})
                         entries.append({**row, 'doc': doc['id'], 'context': table_context,
-                                        'table_page': page, 'heading_pages': heading_pages, 'evidence': 'table'})
+                                        'table_page': page, 'source_row': row_number,
+                                        'context_warning': ('Original table distinguishes engine applicability using bold text. Read the source PDF; engine mapping is unresolved.' if 'bold text' in text else ''),
+                                        'heading_pages': heading_pages, 'evidence': 'table'})
         # Resolve each table row against ALL later heading pages in the same chapter.
         for entry in [e for e in entries if e['doc'] == doc['id']]:
             entry['heading_pages'] = sorted({h['page'] for h in candidates if not h['contents'] and h['code'] == entry['code']})
+            duplicates = [e for e in entries if e['doc'] == doc['id'] and e['table_page'] == entry['table_page'] and e['code'] == entry['code']]
+            if len(duplicates) > 1:
+                entry['heading_pages'] = []
+                entry['context_warning'] = 'Same code has multiple rows in this source table. Engine-specific meaning and procedure mapping require review; no heading link is assigned.'
         table_codes = {e['code'] for e in entries if e['doc'] == doc['id']}
         seen = set()
         for heading in candidates:
@@ -158,7 +164,7 @@ def build(model, cache):
             seen.add(key)
             entries.append({'code': heading['code'], 'description': heading['description'], 'doc': doc['id'],
                             'context': context, 'table_page': 0, 'heading_pages': sorted({h['page'] for h in candidates if not h['contents'] and (h['code'], h['description']) == key}),
-                            'evidence': 'heading'})
+                            'source_row': 0, 'context_warning': '', 'evidence': 'heading'})
     entries.sort(key=lambda e: (order(e['code']), e['doc'], e['table_page'], e['description']))
     identity = '\n'.join(d['id'] + ':' + d['sha256'] for d in documents)
     output = {'schema': 1, 'pack_id': catalog['id'], 'model': model,

@@ -12,13 +12,16 @@
 - The extracted register currently has VT **468 source entries / 203 code or
   slot values / 22 table pages**, VX **401 / 233 / 10**, and VY **666 / 259 / 19**.
   These are candidate extraction counts, **not a complete first-to-last audit**.
-  Respectively **93 / 22 / 171** table rows have no matched explicit heading.
+  Respectively **93 / 22 / 173** table rows have no matched explicit heading.
   Context, omitted/grouped entries and procedure cross-references still need
   review. Table slots marked Not Used remain Not Used.
 - Browse the register first/previous/next/last, or open a detected source table
   and its rows in source order. Every extracted row links to its table and/or
   heading pages. VX V6's 39-row table and 24-row continuation are both included.
   An extracted heading is not a reviewed procedure or complete repair path.
+  Repeated code rows retain their original row order. VY ABS/TCS code 73's two
+  source descriptions remain separate with engine/procedure mapping unresolved;
+  no procedure link is guessed from the code number alone.
 - Existing whole-library text matches remain a **secondary mentions search**,
   not a definition source. Existing reviewed VX NA V6 links remain separate.
   No manual entry is invented for P0300; missing text does not prove invalidity,

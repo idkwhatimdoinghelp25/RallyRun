@@ -71,6 +71,10 @@ class ManualAssetsTest(unittest.TestCase):
             expected = Counter((t['doc'], t['page'], c) for t in data['tables'] for c in t['codes'])
             actual = Counter((r['doc'], r['table_page'], r['code']) for r in data['entries'] if r['evidence'] == 'table')
             self.assertEqual(expected, actual)
+            for table in data['tables']:
+                rows = sorted((r for r in data['entries'] if r['doc'] == table['doc'] and r['table_page'] == table['page']), key=lambda r: r['source_row'])
+                self.assertEqual([r['source_row'] for r in rows], list(range(1, len(table['codes'])+1)))
+                self.assertEqual([r['code'] for r in rows], table['codes'])
             for row in data['entries']:
                 doc = docs[row['doc']]
                 self.assertNotIn('/index/', doc['source'].lower())
@@ -91,6 +95,13 @@ class ManualAssetsTest(unittest.TestCase):
             rows = self.load('dtc-' + model + '.json')['entries']
             self.assertFalse(any(r['code'] == 'P0300' for r in rows))
         self.assertTrue(any(r['code'] == '94' and 'Not Used' in r['description'] for r in self.load('dtc-vy.json')['entries']))
+
+    def test_duplicate_source_code_rows_keep_order_without_invented_engine_links(self):
+        rows = sorted((r for r in self.load('dtc-vy.json')['entries'] if r['code']=='73' and r['table_page']==84), key=lambda r: r['source_row'])
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(rows[0]['description'].startswith('Spark Retard'))
+        self.assertTrue(rows[1]['description'].startswith('Requested Torque'))
+        self.assertTrue(all(not r['heading_pages'] and 'multiple rows' in r['context_warning'] for r in rows))
 
 
 if __name__ == '__main__':

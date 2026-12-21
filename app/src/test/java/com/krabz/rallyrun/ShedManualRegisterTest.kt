@@ -45,6 +45,16 @@ class ShedManualRegisterTest {
         val wheelRows=rows.filter { it.description=="Rear Right Wheel Speed Sensor Incorrect Signal" }
         assertTrue(wheelRows.map { it.context }.distinct().size>=2)
     }
+    @Test fun duplicateCodeRowsStayInSourceOrderAndDoNotGetGuessedEngineProcedureLinks() {
+        val register=register("VY")
+        val table=register.tables.single { it.page==84 && it.context.contains("ABS/TCS DIAGNOSTIC") }
+        val rows=register.tableEntries(table).filter { it.code=="73" }
+        assertEquals(2,rows.size)
+        assertTrue(rows[0].description.startsWith("Spark Retard"))
+        assertTrue(rows[1].description.startsWith("Requested Torque"))
+        assertTrue(rows.all { it.headingPages.isEmpty() && it.contextWarning.contains("multiple rows") })
+        assertEquals(table.codes,register.tableEntries(table).map { it.code })
+    }
     @Test fun sourceTablesKeepContinuationPagesAndFirstToLastSourceOrder() {
         val register=register("VX")
         val document=register.entries("P0012").single().document
@@ -77,6 +87,9 @@ class ShedManualRegisterTest {
         val i=(0 until rows.length()).first { rows.getJSONObject(it).getString("evidence")=="table" };rows.remove(i)
         rejected { ShedManualRegister(catalog("VX"),skipped) }
         rejected { ShedManualRegister(catalog("VX"),data("VX").put("audit_status","complete")) }
+        val reordered=data("VX");val entry=reordered.getJSONArray("entries").getJSONObject(i)
+        entry.put("source_row",999999)
+        rejected { ShedManualRegister(catalog("VX"),reordered) }
     }
     @Test fun outOfRangeTablePagesAndHeadingPagesAreRejected() {
         val table=data("VX");table.getJSONArray("entries").getJSONObject(0).put("table_page",999999)

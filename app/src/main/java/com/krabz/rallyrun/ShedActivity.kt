@@ -303,7 +303,7 @@ class ShedActivity: Activity() {
             body.addView(text(code,24f))
             val entries=register?.entries(code).orEmpty()
             body.addView(text(if(entries.isEmpty()) "No verified manual-register description available for this selection. This does not invalidate the code, mean no fault, or justify using an outside definition. Review the actual module's manual." else
-                entries.take(6).joinToString("\n\n") { "${it.description}\n${it.context}\n"+if(it.tablePage>0) "Source table · PDF page ${it.tablePage} · extraction pending review" else "Source heading · PDF page ${it.headingPages.first()} · extraction pending review" }).apply { tag="code_meaning_$code" })
+                entries.take(6).joinToString("\n\n") { "${it.description}\n${it.context}\n${it.contextWarning}\n"+if(it.tablePage>0) "Source table · PDF page ${it.tablePage} · extraction pending review" else "Source heading · PDF page ${it.headingPages.first()} · extraction pending review" }).apply { tag="code_meaning_$code" })
             if(entries.isNotEmpty()) body.addView(button("$code · all ${entries.size} manual entries & exact pages") { manualEntries(code,0) }.apply { tag="manual_entries_$code" })
             if(ShedPackSelection.hasCodeMap(active) && procedures.has(code)) {
                 val p=procedures.getJSONObject(code);body.addView(text(p.getString("title")))
@@ -337,17 +337,19 @@ class ShedActivity: Activity() {
     private fun manualRegister(offset:Int,tableIndex:Int?=null) {
         val register=manualRegister(activePack()) ?: error("Choose an installed full manual pack.")
         val table=tableIndex?.let { register.tables[it] }
-        val codes=table?.codes?.distinct() ?: register.codes
+        val sourceRows=table?.let { register.tableEntries(it) }
+        val codes=sourceRows?.map { it.code } ?: register.codes
         require(offset in codes.indices)
         screen="manual_register";val root=root("Manual code register") { results() };val body=column();warning(body)
         body.addView(text("AUDIT INCOMPLETE · Source-table and heading extraction only. Missing entries, ambiguous context, grouped headings and procedure cross-references still need first-to-last review. A matched heading is not a reviewed procedure.",14f,true).apply { tag="manual_audit_status" })
         if(table!=null) body.addView(text("${table.context}\nPDF table page ${table.page} · ${codes.size} extracted rows in source order",14f))
         else body.addView(text("${register.codes.size} distinct code/slot entries · ${register.entryCount} source contexts · ${register.tablePages} detected table pages. First ${codes.first()} · last ${codes.last()}. Not an exhaustive manual inventory.",14f))
         body.addView(button("Browse detected tables in manual order") { manualTables(0) }.apply { tag="manual_tables_open" })
-        for(code in codes.drop(offset).take(5)) {
-            val rows=register.entries(code).filter { table==null || it.document==table.document && it.tablePage==table.page }
+        for(i in offset until minOf(offset+5,codes.size)) {
+            val code=codes[i]
+            val rows=if(sourceRows!=null) listOf(sourceRows[i]) else register.entries(code)
             body.addView(text(code,23f))
-            body.addView(text(rows.joinToString("\n") { "${it.description} · ${it.context}" },14f).apply { tag="register_code_$code" })
+            body.addView(text(rows.joinToString("\n") { "${it.description} · ${it.context}\n${it.contextWarning}" },14f).apply { tag="register_code_$code" })
             body.addView(button("$code · source entries & PDF pages") { manualEntries(code,0) })
         }
         body.addView(text("Entries ${offset+1}–${minOf(offset+5,codes.size)} of ${codes.size}").apply { tag="manual_register_position" })
@@ -379,6 +381,7 @@ class ShedActivity: Activity() {
         body.addView(text("SOURCE EXTRACTION · pending review. Entries are not merged across engines/modules. Table slots marked Not Used remain Not Used. A heading match is not proof the complete procedure or every required cross-reference is present.",14f,true))
         for(row in entries.drop(offset).take(4)) {
             body.addView(text(row.description,20f));body.addView(text("${row.context}\n${row.group}\n${row.source}",13f,true))
+            if(row.contextWarning.isNotBlank()) body.addView(text("UNRESOLVED CONTEXT: ${row.contextWarning}",14f))
             if(row.tablePage>0) body.addView(button("$code · source table · PDF page ${row.tablePage}") { openManualPage(row.document,row.tablePage) }.apply { tag="manual_page_${row.document}_${row.tablePage}" })
             body.addView(text(if(row.headingPages.isEmpty()) "UNRESOLVED: no matching explicit DTC heading extracted in this chapter. Read the source table; no procedure has been invented." else "Extracted heading pages below; not a reviewed repair path.",13f,true))
             for(page in row.headingPages) body.addView(button("$code · heading · PDF page $page") { openManualPage(row.document,page) }.apply { tag="manual_page_${row.document}_$page" })

@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 data class ShedManualDtc(val code:String,val description:String,val context:String,
     val document:String,val source:String,val group:String,val tablePage:Int,
-    val headingPages:List<Int>,val evidence:String)
+    val headingPages:List<Int>,val evidence:String,val sourceRow:Int,val contextWarning:String)
 
 data class ShedManualTable(val document:String,val page:Int,val context:String,val codes:List<String>)
 
@@ -42,10 +42,12 @@ class ShedManualRegister(catalog:JSONObject,data:JSONObject) {
             require(table in 0..doc.getInt("pages") && headings==headings.distinct().sorted())
             require(headings.all { it in 1..doc.getInt("pages") })
             val evidence=entry.getString("evidence")
+            val sourceRow=entry.getInt("source_row");val contextWarning=entry.getString("context_warning")
             require(evidence in listOf("table","heading"))
-            require(if(evidence=="table") table>0 else table==0 && headings.isNotEmpty())
+            require(if(evidence=="table") table>0 && sourceRow>0 else table==0 && sourceRow==0 && headings.isNotEmpty())
+            require(contextWarning.length<=500)
             rows+=ShedManualDtc(code,description,context,doc.getString("id"),doc.getString("source"),
-                requireNotNull(titles[doc.getInt("group")]),table,headings,evidence)
+                requireNotNull(titles[doc.getInt("group")]),table,headings,evidence,sourceRow,contextWarning)
         }
         val tables=data.getJSONArray("tables")
         val expected=mutableMapOf<Triple<String,Int,String>,Int>()
@@ -61,6 +63,11 @@ class ShedManualRegister(catalog:JSONObject,data:JSONObject) {
         }
         val actual=rows.filter { it.evidence=="table" }.groupingBy { Triple(it.document,it.tablePage,it.code) }.eachCount()
         require(actual==expected) { "A manual table row was skipped or duplicated." }
+        for(table in sourceTables) {
+            val entries=tableEntries(table)
+            require(entries.map { it.sourceRow }==(1..table.codes.size).toList())
+            require(entries.map { it.code }==table.codes) { "Manual table source order changed." }
+        }
     }
     val codes:List<String> get()=rows.map { it.code }.distinct().sortedWith(Comparator { a,b ->
         when { a.toIntOrNull()!=null && b.toIntOrNull()!=null -> a.toInt().compareTo(b.toInt())
@@ -72,6 +79,7 @@ class ShedManualRegister(catalog:JSONObject,data:JSONObject) {
     val tableRowCount get()=rows.count { it.evidence=="table" }
     val rowsWithoutHeading get()=rows.count { it.evidence=="table" && it.headingPages.isEmpty() }
     fun entries(code:String)=rows.filter { it.code.equals(code,true) }
+    fun tableEntries(table:ShedManualTable)=rows.filter { it.document==table.document && it.tablePage==table.page }.sortedBy { it.sourceRow }
     fun requirePage(pack:ShedInstalledPack,document:String,page:Int) {
         require(!pack.legacy && pack.id==packId && pack.model==model)
         require(page>0)

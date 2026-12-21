@@ -94,14 +94,16 @@ V6/V8 P0101 and same-number module codes stay separate. Not Used slots stay so.
 The extracted register has VT 468 source entries / 203 code or slot values /
 22 detected table pages, VX 401 / 233 / 10, and VY 666 / 259 / 19. These are
 candidate extraction counts, NOT complete coverage or reviewed repair paths.
-Respectively 93 / 22 / 171 table rows have no matched explicit DTC heading.
+Respectively 93 / 22 / 173 table rows have no matched explicit DTC heading.
 Grouped/differently formatted entries, context and cross-references need review.
 AUDIT INCOMPLETE is displayed; no completed audit status is claimed.
 
 Browse first/previous/next/last, or inspect detected tables in manual order and
 their rows in source order. Source entries link to exact table/heading pages.
-Both VX V6 table pages (39 + 24 rows) are included. The existing whole-library
-text matches remain secondary mentions, not definitions. Existing reviewed
+Both VX V6 table pages (39 + 24 rows) are included. Repeated rows such as VY
+ABS/TCS code 73 retain source order and both meanings, with engine/procedure
+mapping unresolved and no guessed heading links. Existing whole-library text
+matches remain secondary mentions, not definitions. Existing reviewed
 VX NA V6 links remain separate. No manual definition is invented for P0300.
 
 No manual re-download, backend/storage migration, automatic sharing or main

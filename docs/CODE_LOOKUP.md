@@ -15,7 +15,7 @@ into a universal definition. Not Used slots are preserved, not filled in.
 |---|---:|---:|---:|---:|
 | VT | 468 | 203 | 22 | 93 |
 | VX | 401 | 233 | 10 | 22 |
-| VY | 666 | 259 | 19 | 171 |
+| VY | 666 | 259 | 19 | 173 |
 
 **These counts are not a complete DTC inventory.** Every register carries
 `audit_status=extracted_pending_review`; the app displays AUDIT INCOMPLETE.
@@ -24,6 +24,11 @@ applicability and cross-reference reconciliation still require source review.
 The runtime reconciles every *detected* table row against its generated entry;
 this prevents silent asset row loss, not missed table detection or wrong PDF
 text extraction. A heading match is not a reviewed diagnostic procedure.
+
+Repeated code rows preserve their original row positions. VY ABS/TCS table page
+84 lists code 73 twice; both descriptions remain separate, with no guessed
+engine-specific heading links. Tables whose note uses bold type to distinguish
+engines carry an explicit unresolved-context warning directing users to the PDF.
 
 The register supports first/previous/next/last browsing. Detected tables are
 listed in original catalog/page order; their rows retain extracted source order.
@@ -114,7 +119,7 @@ or use a new empty cache directory to re-extract without altering existing data.
 Unit tests cover all actual bundled indexes, source identities/page bounds,
 separate V8/supercharged references, no cross-pack/outside fallback, actual P0012,
 unused slots, numeric report parsing, detected-row reconciliation and invalid
-audit/identity/page rejection. Fourteen Python tests cover parser and asset
+audit/identity/page rejection. Fifteen Python tests cover parser and asset
 regressions. Seven lookup emulator tests require the manual-only UI, ordered
 register/table pagination, stale-selection behavior and both occurrence and
 manual-entry PDF links with recreation. The existing selected-pack test also
