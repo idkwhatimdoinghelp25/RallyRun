@@ -1,31 +1,41 @@
-# v0.36.0 — general-code meanings + whole-library factory source lookup
+# v0.37.0 — manual-only DTC register; audit explicitly incomplete
 
-- Code lookup is no longer gated by the old 61-code VX naturally aspirated V6
-  preview. General meanings and factory source matches are separate layers in
-  one screen. P0300 now has its general meaning, **Random/Multiple Cylinder
-  Misfire Detected**, without inventing a Holden procedure or diagnosing a part.
-- The offline community reference has **1,970 P0/P2 meanings**, filtered for
-  well-formed, non-reserved, unambiguous entries from the pinned MIT dataset.
-  Its attribution/licence is accessible in-app. It is not an official SAE/Holden
-  publication; manufacturer-specific, numeric and missing module definitions
-  are not guessed. General lookup works even with no valid selected source pack.
-- Factory text indexing scans **all 1,427 supplied PDFs / 25,257 pages**: VT
-  286/8,084, VX 463/4,447, VY 678/12,726. Matches retain original chapter/model
-  groups, including V8, supercharged, module and combined-model supplements.
-  The existing reviewed VX NA V6 links remain available separately.
-- Exact-page results are paginated and distinguish DTC-labelled text from
-  passing mentions. Numeric entries work alone/in a numeric list or with an
-  explicit DTC label in report text, not as arbitrary years/voltages/mileage.
-  Pack/document/page validation prevents cross-pack substitution. Reader Back
-  returns to the matches; recreation retains an open source page.
-- P0300 has **no exact extracted-text match in these supplied packs**. Absence
-  is neither an invalid-code verdict nor evidence of no fault. Six pages have
-  little/no extractable text; diagram-only text and absent sources can leave
-  gaps. This does not promise every code, vehicle, calibration or repair.
-- Existing installed libraries need **no re-download**. No PDF/manual prose,
-  token or private URL is bundled. No backend/storage migration, auto-sharing,
-  storage clearing, uninstall or main-channel promotion. Five additional device
-  tests supplement every previous release gate. See [scope/rebuild/testing](docs/CODE_LOOKUP.md).
+- **Correction:** v0.36's outside/community definitions were not derived from
+  the workshop manuals. That dictionary and its lookup path are removed, with
+  no outside fallback when a pack or definition is missing. Code-string search
+  is not a complete manual-derived DTC database.
+- Descriptions now quote explicit DTC tables/headings in the selected manuals,
+  retaining engine/module context, original document and exact PDF pages. For
+  example VX V6 P0012 is **No revolutions per minute signal – normal when engine
+  is not running**, not the unrelated outside camshaft definition. V6/V8 P0101
+  entries stay separate. Numeric codes do not acquire a universal meaning.
+- The extracted register currently has VT **468 source entries / 203 code or
+  slot values / 22 table pages**, VX **401 / 233 / 10**, and VY **666 / 259 / 19**.
+  These are candidate extraction counts, **not a complete first-to-last audit**.
+  Respectively **93 / 22 / 171** table rows have no matched explicit heading.
+  Context, omitted/grouped entries and procedure cross-references still need
+  review. Table slots marked Not Used remain Not Used.
+- Browse the register first/previous/next/last, or open a detected source table
+  and its rows in source order. Every extracted row links to its table and/or
+  heading pages. VX V6's 39-row table and 24-row continuation are both included.
+  An extracted heading is not a reviewed procedure or complete repair path.
+- Existing whole-library text matches remain a **secondary mentions search**,
+  not a definition source. Existing reviewed VX NA V6 links remain separate.
+  No manual entry is invented for P0300; missing text does not prove invalidity,
+  absence of a fault, or absence of relevant diagnosis in the original manuals.
+- No manual re-download, backend migration, uninstall or storage clearing is
+  required. Existing private data and pack selection remain unchanged. Only
+  short DTC headings/descriptions and factual source links are bundled; full
+  workshop PDFs, full extracted text, tokens and private locations stay out.
+  Seven lookup emulator tests (two new) supplement all prior release gates.
+  See [scope, audit gaps and rebuild instructions](docs/CODE_LOOKUP.md).
+
+## v0.36.0 — superseded lookup approach
+
+The outside P0/P2 dictionary in that release was not an acceptable substitute for
+the supplied manuals. v0.37 removes it. Earlier claims of complete manual-backed
+coverage are withdrawn; whole-library code-string indexing establishes only
+text matches, not an audited DTC inventory.
 
 # v0.35.0 — offline Garage VIN review/autofill
 

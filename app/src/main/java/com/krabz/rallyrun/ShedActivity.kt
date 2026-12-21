@@ -27,8 +27,8 @@ class ShedActivity: Activity() {
     private val worker=Executors.newSingleThreadExecutor()
     private lateinit var catalog: JSONObject
     private lateinit var diagnosticSources:ShedDiagnosticSources
-    private val generalCodes by lazy { assets.open("shed/general-obd.json").bufferedReader().use { ShedGeneralCodes(JSONObject(it.readText())) } }
     private val codeIndexes=mutableMapOf<String,ShedCodeIndex>()
+    private val manualRegisters=mutableMapOf<String,ShedManualRegister>()
     private var resultOffset=0
     private var selected: String?=null
     private var input=""
@@ -144,12 +144,12 @@ class ShedActivity: Activity() {
         body.addView(text(when {
             installed.isEmpty() -> "No packs installed. Download/import one under Model packs; existing imports are preserved."
             active==null -> "${installed.size} installed pack(s). Choose one; no other pack is substituted automatically."
-            else -> "Using ${active.title}. Factory page matches come only from this selection; general OBD meanings are labelled separately. No factory coverage is borrowed from another installed pack."
+            else -> "Using ${active.title}. Code descriptions come only from this selected manual pack. No outside definitions or another pack's coverage are substituted. Manual audit remains incomplete."
         },14f,true).apply { tag="active_pack_status" })
         body.addView(button("Manage installed packs / import") { packs() })
         body.addView(text("Codes or pasted report text",16f))
         val entry=EditText(this).apply {
-            tag="shed_codes";setText(input);hint="P0300, P0101, DTC 31…";setTextColor(look.text);setHintTextColor(look.muted)
+            tag="shed_codes";setText(input);hint="P0101, P0012, DTC 31…";setTextColor(look.text);setHintTextColor(look.muted)
             minLines=3;gravity=Gravity.TOP;inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             filters=arrayOf(InputFilter.LengthFilter(100000))
             addTextChangedListener(object: android.text.TextWatcher {
@@ -160,6 +160,7 @@ class ShedActivity: Activity() {
         }
         body.addView(entry,LinearLayout.LayoutParams(-1,-2))
         body.addView(button("Look up codes & factory sources") { resultOffset=0;results() }.apply { tag="shed_find_codes" })
+        if(active!=null && !active.legacy) body.addView(button("Browse manual code register · audit incomplete") { manualRegister(0) }.apply { tag="manual_register_open" })
         body.addView(button("Import text report (.txt, .log, .csv)") { choose(82) })
         body.addView(text("This Android preview extracts code tokens from text only. PDF report text extraction, CTV decoding, live-reading assessment and automatic Yes/No branching are not implemented. The original factory PDF pages DO open below.",12f,true))
         body.addView(button("No code? Browse functional checks & sources") { sources() })
@@ -286,22 +287,24 @@ class ShedActivity: Activity() {
     }
     private fun results() {
         val active=activePack();val library=codeIndex(active)
+        val register=manualRegister(active)
         screen="results";val root=root("Code lookup") { home() };val body=column();warning(body)
         val codes=ShedCodeQuery.codes(input)
-        body.addView(text("${generalCodes.size} general P0/P2 reference meanings · offline. Factory source matches below are separate from these general meanings.",13f,true).apply { tag="general_code_scope" })
+        body.addView(text("MANUALS ONLY · Outside/general code definitions have been removed. The manual register is extracted evidence, not a completed first-to-last audit or validated repair.",13f,true).apply { tag="manual_code_scope" })
         body.addView(text(when {
-            library!=null -> "${active!!.title}: ${library.documentsScanned} PDFs / ${library.pagesScanned} pages searched across the whole selected library; ${library.size} matched code strings. ${library.pagesScanned-library.textPages} pages lack substantial extractable text. Diagrams/scans and absent manuals can still hide codes; this is not complete vehicle coverage. No other pack is substituted."
+            library!=null && register!=null -> "${active!!.title}: ${register.codes.size} extracted code/slot entries across ${register.entryCount} source contexts; ${register.tablePages} detected table pages. ${register.rowsWithoutHeading} extracted table rows have no matched heading. ${library.pagesScanned-library.textPages} pages lack substantial text. Table detection, context and procedure reconciliation still need review; these counts do not establish complete coverage."
             active?.legacy==true -> "Legacy VX NA V6 preview: existing 61-code source map only. Select an installed full VT/VX/VY library for its wider page index; nothing switches automatically."
-            else -> "No factory pack selected. General meanings work offline; choose an installed Active pack for its source-page matches. No pack has been guessed."
+            else -> "No factory pack selected. Choose an installed Active pack for manual-derived descriptions. No outside meaning or substitute pack is supplied."
         },13f,true).apply { tag="pack_code_coverage" })
         val procedures=catalog.getJSONObject("procedures")
         if(codes.isEmpty()) body.addView(text("No supported code tokens found. This is not a clean bill of health; use functional checks for symptoms without codes."))
         if(resultOffset !in codes.indices) resultOffset=0
         for(code in codes.drop(resultOffset).take(5)) {
             body.addView(text(code,24f))
-            val meaning=generalCodes.meaning(code)
-            body.addView(text(meaning?.let { "General OBD meaning: $it" } ?: "No general meaning supplied for this entry. Numeric and manufacturer-specific codes need the correct vehicle/module source; absence is not evidence of no fault.").apply { tag="code_meaning_$code" })
-            if(meaning!=null) body.addView(text("Community reference · ${generalCodes.source} (MIT), not an official Holden/SAE procedure. Confirm with your scanner and vehicle source. This does not identify a failed part.",12f,true))
+            val entries=register?.entries(code).orEmpty()
+            body.addView(text(if(entries.isEmpty()) "No verified manual-register description available for this selection. This does not invalidate the code, mean no fault, or justify using an outside definition. Review the actual module's manual." else
+                entries.take(6).joinToString("\n\n") { "${it.description}\n${it.context}\n"+if(it.tablePage>0) "Source table · PDF page ${it.tablePage} · extraction pending review" else "Source heading · PDF page ${it.headingPages.first()} · extraction pending review" }).apply { tag="code_meaning_$code" })
+            if(entries.isNotEmpty()) body.addView(button("$code · all ${entries.size} manual entries & exact pages") { manualEntries(code,0) }.apply { tag="manual_entries_$code" })
             if(ShedPackSelection.hasCodeMap(active) && procedures.has(code)) {
                 val p=procedures.getJSONObject(code);body.addView(text(p.getString("title")))
                 body.addView(text(if(p.getBoolean("reviewed")) "Existing reviewed VX naturally aspirated V6 source links. Other engines/modules use their own chapters below." else "Existing VX naturally aspirated V6 heading index; related repair links are not reviewed.",13f,true))
@@ -318,12 +321,80 @@ class ShedActivity: Activity() {
             body.addView(button("Previous codes") { resultOffset=(resultOffset-5).coerceAtLeast(0);results() }.apply { isEnabled=resultOffset>0 })
             body.addView(button("Next codes") { resultOffset+=5;results() }.apply { isEnabled=resultOffset+5<codes.size })
         }
-        body.addView(button("Reference attribution & licence") {
-            val licence=assets.open("shed/OBD_REFERENCE_LICENSE.txt").bufferedReader().use { it.readText() }
-            AlertDialog.Builder(this).setTitle("General OBD reference").setMessage("Source: ${generalCodes.source}\nRevision: ${generalCodes.revision}\n\n$licence").setPositiveButton("Close",null).show()
-        })
+        if(register!=null) body.addView(button("Browse manual code register · audit incomplete") { manualRegister(0) }.apply { tag="manual_register_open" })
         if(active!=null) body.addView(button("Browse factory source chapters") { sources() })
         display(root,body)
+    }
+    private fun manualRegister(active:ShedInstalledPack?):ShedManualRegister? {
+        if(active==null || active.legacy) return null
+        return manualRegisters.getOrPut(active.id) {
+            val model=active.model.lowercase(java.util.Locale.ROOT)
+            val library=assets.open("shed/model-$model.json").bufferedReader().use { JSONObject(it.readText()) }
+            val data=assets.open("shed/dtc-$model.json").bufferedReader().use { JSONObject(it.readText()) }
+            ShedManualRegister(library,data)
+        }
+    }
+    private fun manualRegister(offset:Int,tableIndex:Int?=null) {
+        val register=manualRegister(activePack()) ?: error("Choose an installed full manual pack.")
+        val table=tableIndex?.let { register.tables[it] }
+        val codes=table?.codes?.distinct() ?: register.codes
+        require(offset in codes.indices)
+        screen="manual_register";val root=root("Manual code register") { results() };val body=column();warning(body)
+        body.addView(text("AUDIT INCOMPLETE · Source-table and heading extraction only. Missing entries, ambiguous context, grouped headings and procedure cross-references still need first-to-last review. A matched heading is not a reviewed procedure.",14f,true).apply { tag="manual_audit_status" })
+        if(table!=null) body.addView(text("${table.context}\nPDF table page ${table.page} · ${codes.size} extracted rows in source order",14f))
+        else body.addView(text("${register.codes.size} distinct code/slot entries · ${register.entryCount} source contexts · ${register.tablePages} detected table pages. First ${codes.first()} · last ${codes.last()}. Not an exhaustive manual inventory.",14f))
+        body.addView(button("Browse detected tables in manual order") { manualTables(0) }.apply { tag="manual_tables_open" })
+        for(code in codes.drop(offset).take(5)) {
+            val rows=register.entries(code).filter { table==null || it.document==table.document && it.tablePage==table.page }
+            body.addView(text(code,23f))
+            body.addView(text(rows.joinToString("\n") { "${it.description} · ${it.context}" },14f).apply { tag="register_code_$code" })
+            body.addView(button("$code · source entries & PDF pages") { manualEntries(code,0) })
+        }
+        body.addView(text("Entries ${offset+1}–${minOf(offset+5,codes.size)} of ${codes.size}").apply { tag="manual_register_position" })
+        body.addView(button("First entries") { manualRegister(0,tableIndex) }.apply { isEnabled=offset>0;tag="manual_register_first" })
+        body.addView(button("Previous entries") { manualRegister(offset-5,tableIndex) }.apply { isEnabled=offset>0;tag="manual_register_previous" })
+        body.addView(button("Next entries") { manualRegister(offset+5,tableIndex) }.apply { isEnabled=offset+5<codes.size;tag="manual_register_next" })
+        body.addView(button("Last entries") { manualRegister((codes.size-1)/5*5,tableIndex) }.apply { isEnabled=offset+5<codes.size;tag="manual_register_last" })
+        display(root,body)
+    }
+    private fun manualTables(offset:Int) {
+        val register=manualRegister(activePack()) ?: error("Choose an installed full manual pack.")
+        require(offset in register.tables.indices)
+        screen="manual_tables";val root=root("Detected source tables") { manualRegister(0) };val body=column();warning(body)
+        body.addView(text("AUDIT INCOMPLETE · ${register.tablePages} detected table pages, not proof every manual table has been found. Open each table's original page and reconcile all rows, variants and cross-references.",14f,true))
+        for(i in offset until minOf(offset+6,register.tables.size)) {
+            val table=register.tables[i]
+            body.addView(text("${table.context}\nPDF page ${table.page} · ${table.codes.size} extracted rows · ${table.codes.first()} to ${table.codes.last()}",14f))
+            body.addView(button("Table ${i+1} · first-to-last rows") { manualRegister(0,i) }.apply { tag="manual_table_$i" })
+            body.addView(button("Table ${i+1} · original PDF page ${table.page}") { openManualPage(table.document,table.page) })
+        }
+        body.addView(button("Previous tables") { manualTables(offset-6) }.apply { isEnabled=offset>0 })
+        body.addView(button("Next tables") { manualTables(offset+6) }.apply { isEnabled=offset+6<register.tables.size })
+        display(root,body)
+    }
+    private fun manualEntries(code:String,offset:Int) {
+        val register=manualRegister(activePack()) ?: error("Choose an installed full manual pack.")
+        val entries=register.entries(code);require(offset in entries.indices)
+        screen="manual_entries";val root=root("$code · manual entries") { results() };val body=column();warning(body)
+        body.addView(text("SOURCE EXTRACTION · pending review. Entries are not merged across engines/modules. Table slots marked Not Used remain Not Used. A heading match is not proof the complete procedure or every required cross-reference is present.",14f,true))
+        for(row in entries.drop(offset).take(4)) {
+            body.addView(text(row.description,20f));body.addView(text("${row.context}\n${row.group}\n${row.source}",13f,true))
+            if(row.tablePage>0) body.addView(button("$code · source table · PDF page ${row.tablePage}") { openManualPage(row.document,row.tablePage) }.apply { tag="manual_page_${row.document}_${row.tablePage}" })
+            body.addView(text(if(row.headingPages.isEmpty()) "UNRESOLVED: no matching explicit DTC heading extracted in this chapter. Read the source table; no procedure has been invented." else "Extracted heading pages below; not a reviewed repair path.",13f,true))
+            for(page in row.headingPages) body.addView(button("$code · heading · PDF page $page") { openManualPage(row.document,page) }.apply { tag="manual_page_${row.document}_$page" })
+        }
+        body.addView(text("Source entries ${offset+1}–${minOf(offset+4,entries.size)} of ${entries.size}"))
+        body.addView(button("Previous source entries") { manualEntries(code,offset-4) }.apply { isEnabled=offset>0 })
+        body.addView(button("Next source entries") { manualEntries(code,offset+4) }.apply { isEnabled=offset+4<entries.size })
+        display(root,body)
+    }
+    private fun openManualPage(document:String,page:Int) {
+        val active=activePack() ?: error("Select the source pack again.")
+        val register=manualRegister(active) ?: error("Select a full reference library.")
+        register.requirePage(active,document,page)
+        startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected)
+            .putExtra("pack_model",active.model).putExtra("source_pack_id",active.id)
+            .putExtra("source_kind","manual_entry").putExtra("source_document",document).putExtra("source_page",page))
     }
     private fun codeSources(code:String,offset:Int) {
         val active=activePack() ?: error("Select the source pack again.")
@@ -421,7 +492,7 @@ class ShedActivity: Activity() {
         }
     }
     @Deprecated("Legacy Android navigation")
-    override fun onBackPressed() { safely { when(screen) { "home" -> finish();"viewer" -> if(lastCode.isNotBlank()) procedure(lastCode) else sources();"procedure","code_sources" -> results();else -> home() } } }
+    override fun onBackPressed() { safely { when(screen) { "home" -> finish();"viewer" -> if(lastCode.isNotBlank()) procedure(lastCode) else sources();"procedure","code_sources","manual_entries","manual_register" -> results();"manual_tables" -> manualRegister(0);else -> home() } } }
     override fun onSaveInstanceState(outState: Bundle) { outState.putString("car",selected);outState.putString("codes",input);super.onSaveInstanceState(outState) }
     override fun onDestroy() { generation++;prompt?.dismiss();pageView?.release();worker.shutdownNow();super.onDestroy() }
 }

@@ -3,8 +3,7 @@
 Factory: provide an authorized local source root whose children match catalog
 `source` paths. Every PDF is verified against the app-pinned catalog. Extraction
 requires pypdf; caches make bounded batches resumable. No network or credentials.
-Generic: supply upstream codes.json and its pinned Git commit; reserved, malformed,
-manufacturer-specific and conflicting entries are omitted, never guessed/fixed.
+Descriptions come from build_manual_register.py, never an outside dictionary.
 """
 import argparse
 import concurrent.futures
@@ -86,24 +85,6 @@ def factory(args):
     print(args.model, len(codes), 'matched code strings;', len(docs), 'verified PDFs')
 
 
-def generic(args):
-    assert re.fullmatch('[0-9a-f]{40}', args.revision)
-    source = json.loads(args.source.read_text())
-    # Also accepts the local pinned-download envelope, never its credentials/URL.
-    if isinstance(source, dict):
-        assert source['commit'] == args.revision
-        source = source['data']
-    candidates = {}
-    for row in source:
-        code, description = row['Code'], row['Description'].strip()
-        if re.fullmatch(r'P[02][0-9A-F]{3}', code) and description and len(description) <= 500 and 'reserved' not in description.lower():
-            candidates.setdefault(code, set()).add(description)
-    meanings = {code: next(iter(values)) for code, values in sorted(candidates.items()) if len(values) == 1}
-    write(ASSETS / 'general-obd.json', {'schema': 1, 'source': 'fabiovila/OBDIICodes',
-                                    'revision': args.revision, 'codes': meanings})
-    print(len(meanings), 'general P0/P2 reference entries; no inferred manufacturer codes')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='kind', required=True)
@@ -114,11 +95,8 @@ def main():
     f.add_argument('--workers', type=int, default=4)
     f.add_argument('--limit', type=int, default=100)
     f.add_argument('--assemble', action='store_true')
-    g = sub.add_parser('generic')
-    g.add_argument('--source', type=pathlib.Path, required=True)
-    g.add_argument('--revision', required=True)
     args = parser.parse_args()
-    factory(args) if args.kind == 'factory' else generic(args)
+    factory(args)
 
 
 if __name__ == '__main__':

@@ -28,12 +28,10 @@ class ShedCodeIndexTest {
     @Test fun reportsHaveAOneHundredUniqueCodeLimit() {
         assertEquals(100,ShedCodeQuery.codes((0..120).joinToString(" ") { "P%04X".format(it) }).size)
     }
-    @Test fun generalReferenceIncludesP0300WithoutClaimingManufacturerOrModuleMeanings() {
-        val reference=ShedGeneralCodes(asset("general-obd.json"))
-        assertEquals(1970,reference.size)
-        assertEquals("Random/Multiple Cylinder Misfire Detected",reference.meaning("p0300"))
-        for(code in listOf("P1100","B1009","C0035","U0100","31","P0000")) assertNull(reference.meaning(code))
-        assertTrue(reference.meaning("P0420")!!.contains("Catalyst"))
+    @Test fun outsideDefinitionsAreNotBundledInTheApp() {
+        val folder=File("src/main/assets/shed").takeIf { it.isDirectory } ?: File("app/src/main/assets/shed")
+        assertFalse(File(folder,"general-obd.json").exists())
+        assertFalse(File(folder,"OBD_REFERENCE_LICENSE.txt").exists())
     }
     @Test fun allThreeIndexesMatchTheirOwnCompleteCatalogs() {
         for((model,count,pages) in listOf(Triple("VT",286,8084),Triple("VX",463,4447),Triple("VY",678,12726))) {
@@ -86,9 +84,11 @@ class ShedCodeIndexTest {
         data.getJSONObject("codes").getJSONArray("P0101").getJSONObject(0).getJSONArray("labelled").put(999999)
         rejected { ShedCodeIndex(catalog("VX"),data) }
     }
-    @Test fun generalReferenceRejectsUnscopedManufacturerSpecificEntries() {
-        val data=asset("general-obd.json")
-        data.getJSONObject("codes").put("P1100","Unscoped manufacturer-specific meaning")
-        rejected { ShedGeneralCodes(data) }
+    @Test fun manualOnlyRegisterDoesNotInventP0300OrUnscopedModuleMeanings() {
+        for(model in listOf("VT","VX","VY")) {
+            val register=ShedManualRegister(catalog(model),asset("dtc-${model.lowercase()}.json"))
+            assertTrue(register.entries("P0300").isEmpty())
+            assertTrue(register.entries("C0035").isEmpty())
+        }
     }
 }

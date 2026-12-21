@@ -30,13 +30,15 @@ class ShedCodeDeviceTest {
         content.findViewWithTag<View>("shed_find_codes").performClick()
         return activity.findViewById(android.R.id.content)
     }
-    @Test fun p0300HasAGeneralMeaningWithoutAFabricatedFactoryLinkInAllThreePacks() {
+    @Test fun p0300DoesNotFallBackToOutsideDefinitionsInAnyPack() {
         for(model in listOf("VT","VX","VY")) {
             val store=seed(model);val before=PersonalStore(context).read()
             ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     val result=lookup(activity,"P0300")
-                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("Random/Multiple Cylinder Misfire"))
+                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("No verified manual-register description"))
+                    assertTrue(result.findViewWithTag<TextView>("manual_code_scope").text.contains("MANUALS ONLY"))
+                    assertNull(result.findViewWithTag<View>("manual_entries_P0300"))
                     assertTrue(result.findViewWithTag<TextView>("factory_matches_P0300").text.contains("No exact P0300"))
                     assertNull(result.findViewWithTag<View>("code_sources_P0300"))
                     assertNull(result.findViewWithTag<View>("reviewed_code_P0300"))
@@ -65,19 +67,19 @@ class ShedCodeDeviceTest {
             }
         }
     }
-    @Test fun numericDtcLookupUsesSuperchargedChaptersWithoutInventingAGeneralMeaning() {
+    @Test fun numericDtcLookupUsesItsOwnManualDescriptionWithoutInventingMissingMeanings() {
         seed("VX")
         ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val result=lookup(activity,"DTC 31, P1100")
-                assertTrue(result.findViewWithTag<TextView>("code_meaning_31").text.contains("No general meaning"))
-                assertTrue(result.findViewWithTag<TextView>("code_meaning_P1100").text.contains("No general meaning"))
+                assertTrue(result.findViewWithTag<TextView>("code_meaning_31").text.contains("Theft Deterrent Signal Missing"))
+                assertTrue(result.findViewWithTag<TextView>("code_meaning_P1100").text.contains("No verified manual-register description"))
                 assertNotNull(result.findViewWithTag<View>("code_sources_31"))
                 assertNull(result.findViewWithTag<View>("reviewed_code_31"))
             }
         }
     }
-    @Test fun genericLookupWorksWithAStaleSelectionAndDoesNotChooseAnotherPack() {
+    @Test fun staleSelectionDoesNotSupplyAnOutsideDefinitionOrChooseAnotherPack() {
         val store=seed("VX")
         // Disposable instrumentation data only; simulates a stale stored pack identity.
         val prefs=context.getSharedPreferences("rallyrun_shed_private",Context.MODE_PRIVATE)
@@ -86,7 +88,7 @@ class ShedCodeDeviceTest {
             ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     val result=lookup(activity,"P0300")
-                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("Misfire"))
+                    assertTrue(result.findViewWithTag<TextView>("code_meaning_P0300").text.contains("No verified manual-register description"))
                     assertTrue(result.findViewWithTag<TextView>("pack_code_coverage").text.contains("No factory pack selected"))
                     assertEquals("missing-test-pack",store.activePackId())
                     assertNull(result.findViewWithTag<View>("code_sources_P0300"))
@@ -115,6 +117,53 @@ class ShedCodeDeviceTest {
             ActivityScenario.launch<ShedModelActivity>(intent(pack,page)).use { scenario ->
                 scenario.onActivity { activity -> assertNull(activity.findViewById<View>(android.R.id.content).findViewWithTag<View>(tag)) }
             }
+        }
+    }
+    @Test fun manualRegisterShowsActualP0012AndCanBrowseFirstAndLastRows() {
+        val store=seed("VX")
+        ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val result=lookup(activity,"P0012, P0101")
+                assertTrue(result.findViewWithTag<TextView>("code_meaning_P0012").text.contains("normal when engine is not running"))
+                assertFalse(result.findViewWithTag<TextView>("code_meaning_P0012").text.contains("Camshaft"))
+                assertTrue(result.findViewWithTag<TextView>("code_meaning_P0101").text.contains("GEN III V8"))
+                result.findViewWithTag<View>("manual_register_open").performClick()
+                fun root()=activity.findViewById<View>(android.R.id.content)
+                assertTrue(root().findViewWithTag<TextView>("manual_audit_status").text.contains("AUDIT INCOMPLETE"))
+                assertFalse(root().findViewWithTag<View>("manual_register_previous").isEnabled)
+                root().findViewWithTag<View>("manual_register_last").performClick()
+                assertFalse(root().findViewWithTag<View>("manual_register_next").isEnabled)
+                assertNotNull(root().findViewWithTag<View>("register_code_P1870"))
+                root().findViewWithTag<View>("manual_register_first").performClick()
+                assertNotNull(root().findViewWithTag<View>("register_code_12"))
+                root().findViewWithTag<View>("manual_tables_open").performClick()
+                root().findViewWithTag<View>("manual_table_0").performClick()
+                assertNotNull(root().findViewWithTag<View>("register_code_12"))
+                root().findViewWithTag<View>("manual_register_last").performClick()
+                assertNotNull(root().findViewWithTag<View>("register_code_83"))
+                assertEquals(ShedPackSelection.modelId("VX"),store.activePackId())
+            }
+        }
+    }
+    @Test fun manualTableLinksRequireTheSelectedPackAndSurviveReaderRecreation() {
+        val store=seed("VX")
+        val catalog=context.assets.open("shed/model-vx.json").bufferedReader().use { JSONObject(it.readText()) }
+        val data=context.assets.open("shed/dtc-vx.json").bufferedReader().use { JSONObject(it.readText()) }
+        val row=ShedManualRegister(catalog,data).entries("P0012").single()
+        fun intent(page:Int)=Intent(context,ShedModelActivity::class.java)
+            .putExtra("pack_model","VX").putExtra("source_pack_id",store.activePackId())
+            .putExtra("source_kind","manual_entry").putExtra("source_document",row.document).putExtra("source_page",page)
+        val tag="factory_pdf_${row.document}_${row.tablePage}"
+        ActivityScenario.launch<ShedModelActivity>(intent(row.tablePage)).use { scenario ->
+            scenario.onActivity { activity -> assertNotNull(activity.findViewById<View>(android.R.id.content).findViewWithTag<View>(tag)) }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                assertNotNull(activity.findViewById<View>(android.R.id.content).findViewWithTag<View>(tag))
+                assertEquals(ShedPackSelection.modelId("VX"),store.activePackId())
+            }
+        }
+        ActivityScenario.launch<ShedModelActivity>(intent(0)).use { scenario ->
+            scenario.onActivity { activity -> assertNull(activity.findViewById<View>(android.R.id.content).findViewWithTag<View>(tag)) }
         }
     }
 }

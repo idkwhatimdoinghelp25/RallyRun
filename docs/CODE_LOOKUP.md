@@ -1,22 +1,50 @@
 # Diagnostic lookup evidence and source scope
 
-The lookup combines two independent evidence layers. Neither is a diagnosis.
+The lookup uses the **selected manuals only**. It does not diagnose a vehicle.
+The old outside dictionary has been removed from both code and app assets.
 
-## General code reference
+## Manual register — extraction pending review
 
-`general-obd.json` is a filtered subset of `codes.json` from
-[fabiovila/OBDIICodes](https://github.com/fabiovila/OBDIICodes), pinned at
-`a146d475305727f83cd64d0db97c39d6ca7ad534`. The bundled MIT licence and attribution
-are readable through **Reference attribution & licence** in the lookup.
+`dtc-{vt,vx,vy}.json` contains short descriptions from explicit DTC tables and
+uppercase headings, with source document, engine/module chapter context, table
+page and matched heading pages. Where a page distinguishes ABS from ABS/TCS,
+its table label is preserved. Different source contexts are never collapsed
+into a universal definition. Not Used slots are preserved, not filled in.
 
-Only exactly formed P0/P2 entries with nonempty, non-reserved, unambiguous
-descriptions are retained: 1,970 entries. Malformed rows, reserved entries,
-manufacturer-specific ranges and conflicting duplicates are not repaired by
-guessing. This is a community reference, not a licensed official SAE definition
-database or proof of applicability to the selected vehicle. B/C/U and numeric
-codes may still have exact factory text matches, but this dataset supplies no
-universal meanings for them. A fresh third-party dataset is not automatically
-trusted: source review, licensing, filtering and regression checks precede use.
+| Library | Source entries | Distinct code/slot values | Detected table pages | Table rows with no heading match |
+|---|---:|---:|---:|---:|
+| VT | 468 | 203 | 22 | 93 |
+| VX | 401 | 233 | 10 | 22 |
+| VY | 666 | 259 | 19 | 171 |
+
+**These counts are not a complete DTC inventory.** Every register carries
+`audit_status=extracted_pending_review`; the app displays AUDIT INCOMPLETE.
+Table detection, grouped or differently formatted headings, exact subsection
+applicability and cross-reference reconciliation still require source review.
+The runtime reconciles every *detected* table row against its generated entry;
+this prevents silent asset row loss, not missed table detection or wrong PDF
+text extraction. A heading match is not a reviewed diagnostic procedure.
+
+The register supports first/previous/next/last browsing. Detected tables are
+listed in original catalog/page order; their rows retain extracted source order.
+All code entries retain exact source-page links. VX V6's table on PDF pages
+27–28 includes 39 + 24 rows, including its actual P0012 wording: “No revolutions
+per minute signal – normal when engine is not running.” It must not be replaced
+with an outside camshaft-timing definition. V6 and V8 P0101 descriptions also
+remain distinct. No selection or missing entry ever triggers outside fallback.
+
+### Completing the first-to-last audit
+
+1. Inventory each original chapter's contents, diagnostic summaries, continued
+   tables, grouped codes and module/engine/series subsections. Regex candidates
+   are a starting list, never evidence all tables have been found.
+2. Reconcile every source row from first to last, including Not Used slots and
+   source-specific descriptions. Check wrap/column extraction against the PDF.
+3. Verify actual procedure starts/ranges, test conditions, diagrams and every
+   cross-referenced chapter; record missing sources rather than borrowing them.
+4. Record per-table/per-entry review evidence and unresolved reasons before
+   introducing any reviewed/completed status. The current register deliberately
+   has no such completed status. Existing legacy reviewed links remain separate.
 
 ## Factory PDF text occurrences
 
@@ -34,7 +62,7 @@ engine/system/series/build applicability. Combined-model supplements are not
 silently converted into base-model instructions.
 
 The generator verifies PDF size, SHA-256 and page count before extraction. The
-bundled index contains only factual code/document/page mappings and a digest of
+occurrence index contains only factual code/document/page mappings and a digest of
 the pinned document identities, not manual prose or PDFs. Runtime checks reject
 wrong model/pack identity, changed PDF identities, unknown documents, invalid
 page bounds, duplicates and labels not backed by actual indexed occurrences.
@@ -43,8 +71,8 @@ its existing smaller map; it does not silently turn into the full VX library.
 
 The index scans all extractable text, including cross-references. It does not
 OCR diagrams/scans, infer missing definitions or follow absent manuals/bulletins.
-**P0300 has no exact extracted-text match in any supplied VT/VX/VY library.** It
-gets its general meaning without a fabricated source link. Missing matches do
+**P0300 has no exact extracted-text match in any supplied VT/VX/VY library.** No
+manual-register definition or procedure is invented for it. Missing matches do
 not mean an invalid code, no fault or a need to re-download an unchanged pack.
 
 Numeric legacy codes are accepted as numeric-only input/lists, or when explicitly
@@ -66,27 +94,36 @@ python tools/build_diagnostic_indexes.py factory --model VX \
 python tools/build_diagnostic_indexes.py factory --model VX \
   --cache /path/to/private/index-cache --assemble
 
-python tools/build_diagnostic_indexes.py generic --source /path/to/upstream/codes.json \
-  --revision a146d475305727f83cd64d0db97c39d6ca7ad534
+# Build the private full-page cache in bounded batches, outside the repository:
+python tools/build_manual_register.py --model VX \
+  --source-root /path/to/authorized/source-root --text-cache /path/to/private/page-text
+# Once the cache is populated, only rebuild short source-heading/table entries:
+python tools/build_manual_register.py --model VX --text-cache /path/to/private/page-text
+python tools/test_manual_register.py
 ```
 
 Keep source PDFs and caches outside the public repository. Commit only generated
-assets, provenance, licence, implementation and tests. A cache is a trusted local
+assets, provenance, implementation and tests. The register intentionally bundles
+short source DTC quotations, not complete procedure prose. Full source text must
+not be committed. A cache is a trusted local
 build intermediate; delete/replace a corrupt cache only with appropriate approval,
 or use a new empty cache directory to re-extract without altering existing data.
 
 ## Verification
 
 Unit tests cover all actual bundled indexes, source identities/page bounds,
-separate V8/supercharged references, no cross-pack fallback, general-reference
-scope, P0300, numeric report parsing and bad-index rejection. Five additional
-emulator tests require the new lookup UI, pagination/back, stale-selection
-behavior and validated/recreated PDF links. The existing selected-pack test now
+separate V8/supercharged references, no cross-pack/outside fallback, actual P0012,
+unused slots, numeric report parsing, detected-row reconciliation and invalid
+audit/identity/page rejection. Fourteen Python tests cover parser and asset
+regressions. Seven lookup emulator tests require the manual-only UI, ordered
+register/table pagination, stale-selection behavior and both occurrence and
+manual-entry PDF links with recreation. The existing selected-pack test also
 also requires VT's own index and rejects borrowing the VX reviewed map.
 
 The full factory PDFs are **not** in emulator fixtures or the APK. Existing
 synthetic-PDF rendering/zoom tests remain; actual installed-manual render and
 hardware/lifecycle testing on the user's phone is still required. Suggested
-checks: P0300, P0101 (V6 and V8 chapters), DTC 31 (supercharged sources), P1100
-(no unscoped general meaning), a module code, stale selection, reader page jump,
+checks: P0012, P0300 (no invented description), P0101 (V6 and V8 chapters),
+DTC 31 (separate module contexts), P1100 (no outside fallback), unused slots,
+source-table first/last rows, stale selection, reader page jump,
 rotation, large fonts, offline use and preservation of private observations.

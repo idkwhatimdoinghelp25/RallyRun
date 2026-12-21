@@ -78,33 +78,38 @@ def main():
             'draft':True,'prerelease':True,'make_latest':'false',
             'body':f'''Debug channel only. Main and its releases are unchanged.
 
-## New in v0.36: unified general-code meanings and whole-library source lookup
+## New in v0.37: manual-only register; audit explicitly incomplete
 
-Code lookup no longer stops at the 61-code VX NA V6 preview. Offline general
-reference meanings cover 1,970 well-formed non-reserved P0/P2 entries, including
-P0300 (Random/Multiple Cylinder Misfire Detected). Community-source attribution,
-pinned revision and the MIT licence are available inside the lookup. These are
-not official Holden definitions, proof of vehicle applicability or failed-part
-verdicts; manufacturer-specific and unsupported module meanings are not guessed.
+The outside/community dictionary used in v0.36 was not manual-derived. It is
+removed from the app and lookup, with no outside fallback for missing entries.
+Earlier claims of complete manual-backed coverage are withdrawn: code-string
+search is not an audited DTC database.
 
-Every supplied VT/VX/VY PDF is text-indexed against its exact pinned identity:
-286 VT, 463 VX and 678 VY documents, totalling 25,257 pages. Source results retain
-their original model/chapter groups, including other engines, modules and
-combined-model supplements. Numeric codes work when entered alone/in a numeric
-list or explicitly labelled DTC in report text. Plain report numbers are ignored.
-Matches are paginated, labelled as DTC-labelled text or passing mentions, and
-open the selected installed library's exact PDF page. Existing reviewed VX NA V6
-links remain separate; no source files are borrowed from another installed pack.
+Descriptions now come from explicit tables/headings in the selected manuals,
+retaining engine/module context, original chapter and exact PDF pages. VX V6
+P0012 keeps the source meaning: No revolutions per minute signal – normal when
+engine is not running. It does not get the unrelated outside camshaft meaning.
+V6/V8 P0101 and same-number module codes stay separate. Not Used slots stay so.
 
-P0300 has no exact extracted-text match in these supplied libraries. Its general
-meaning is shown without inventing a factory procedure. Six pages have little/no
-extractable text; diagram-only text, absent manuals and later calibrations can
-still leave gaps. This is broader lookup, not an all-world-code/coverage promise.
-Existing installations need no manual re-download to gain the bundled indexes.
-No workshop PDFs, private source prose, tokens or private URLs enter the APK.
-Five extra emulator tests are required alongside every previous release gate.
-No backend, storage migration, automatic sharing or main-channel promotion.
-Install over RallyRun Next; do not uninstall or clear storage.
+The extracted register has VT 468 source entries / 203 code or slot values /
+22 detected table pages, VX 401 / 233 / 10, and VY 666 / 259 / 19. These are
+candidate extraction counts, NOT complete coverage or reviewed repair paths.
+Respectively 93 / 22 / 171 table rows have no matched explicit DTC heading.
+Grouped/differently formatted entries, context and cross-references need review.
+AUDIT INCOMPLETE is displayed; no completed audit status is claimed.
+
+Browse first/previous/next/last, or inspect detected tables in manual order and
+their rows in source order. Source entries link to exact table/heading pages.
+Both VX V6 table pages (39 + 24 rows) are included. The existing whole-library
+text matches remain secondary mentions, not definitions. Existing reviewed
+VX NA V6 links remain separate. No manual definition is invented for P0300.
+
+No manual re-download, backend/storage migration, automatic sharing or main
+promotion. Only short source DTC quotations and factual links are bundled;
+full PDFs, full extracted text, tokens and private source locations stay out.
+Seven lookup emulator tests, including two new manual-register/reader tests,
+supplement all prior release gates. Install over RallyRun Next without
+uninstalling or clearing storage; existing private data and packs are preserved.
 
 ## New in v0.35: offline Garage VIN review and selected-field autofill
 

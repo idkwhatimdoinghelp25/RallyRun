@@ -3,7 +3,7 @@ package com.krabz.rallyrun
 import org.json.JSONObject
 import java.util.Locale
 
-/** General meanings and selected-library occurrences are deliberately separate evidence. */
+/** Input tokens are not definitions. Only the selected manual can supply context. */
 object ShedCodeQuery {
     private val tokens=Regex("(?i)\\b[PBCU][0-9A-F]{4}\\b|\\b(?:DTC|DIAGNOSTIC\\s+TROUBLE\\s+CODE)\\s*[:#-]?\\s*\\(?([0-9]{1,3})\\)?\\b")
     fun codes(input:String):List<String> {
@@ -12,27 +12,6 @@ object ShedCodeQuery {
         return tokens.findAll(input).map { (it.groups[1]?.value ?: it.value).uppercase(Locale.ROOT) }
             .distinct().take(100).toList()
     }
-}
-
-class ShedGeneralCodes(data:JSONObject) {
-    val source=data.getString("source")
-    val revision=data.getString("revision")
-    private val meanings=linkedMapOf<String,String>()
-    init {
-        require(data.getInt("schema")==1 && source=="fabiovila/OBDIICodes")
-        require(Regex("[0-9a-f]{40}").matches(revision))
-        val codes=data.getJSONObject("codes")
-        for(code in codes.keys()) {
-            // No unscoped manufacturer-specific meanings or inferred B/C/U definitions.
-            require(Regex("P[02][0-9A-F]{3}").matches(code))
-            val description=codes.getString(code).trim()
-            require(description.isNotEmpty() && description.length<=500)
-            require(!description.contains("reserved",true))
-            meanings[code]=description
-        }
-    }
-    val size get()=meanings.size
-    fun meaning(code:String):String?=meanings[code.uppercase(Locale.ROOT)]
 }
 
 data class ShedCodePage(val document:String,val title:String,val source:String,val group:String,

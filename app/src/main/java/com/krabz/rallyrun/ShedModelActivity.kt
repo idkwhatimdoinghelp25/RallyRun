@@ -110,8 +110,12 @@ class ShedModelActivity: Activity() {
                         require(active.id==intent.getStringExtra("source_pack_id") && active.model==initial && !active.legacy)
                         require(active.folder==store.modelFolder(initial))
                         require(requested==intent.getStringExtra("source_document"))
-                        val codes=assets.open("shed/codes-${initial.lowercase(java.util.Locale.ROOT)}.json").bufferedReader().use { JSONObject(it.readText()) }
-                        ShedCodeIndex(data,codes).requirePage(active,requested,intent.getIntExtra("source_page",0))
+                        val kind=intent.getStringExtra("source_kind")
+                        require(kind==null || kind=="manual_entry")
+                        val asset=if(kind=="manual_entry") "dtc" else "codes"
+                        val codes=assets.open("shed/$asset-${initial.lowercase(java.util.Locale.ROOT)}.json").bufferedReader().use { JSONObject(it.readText()) }
+                        if(kind=="manual_entry") ShedManualRegister(data,codes).requirePage(active,requested,intent.getIntExtra("source_page",0))
+                        else ShedCodeIndex(data,codes).requirePage(active,requested,intent.getIntExtra("source_page",0))
                     }
                     require(store.modelFolder(initial)!=null) { "This source library is not installed." }
                     linkedSource=sourceLink
