@@ -29,6 +29,7 @@ class ShedActivity: Activity() {
     private lateinit var diagnosticSources:ShedDiagnosticSources
     private val codeIndexes=mutableMapOf<String,ShedCodeIndex>()
     private val manualRegisters=mutableMapOf<String,ShedManualRegister>()
+    private val engineScopes=mutableMapOf<String,ShedEngineScope>()
     private var resultOffset=0
     private var selected: String?=null
     private var input=""
@@ -70,6 +71,23 @@ class ShedActivity: Activity() {
     private fun car()=personal.read().cars.firstOrNull { it.id==selected }
     private fun details()=selected?.let { store.read(it) } ?: ShedDetails()
     private fun activePack()=ShedPackSelection.resolve(store.activePackId(),store.installedPacks())
+    private fun engine(active:ShedInstalledPack?=activePack()):String? = active?.let {
+        if(it.legacy) ShedEngineScope.NA else store.engine(selected,it.model)
+    }
+    private fun engineScope(active:ShedInstalledPack?=activePack()):ShedEngineScope? {
+        if(active==null || active.legacy) return null
+        return engineScopes.getOrPut(active.id) {
+            assets.open("shed/model-${active.model.lowercase(java.util.Locale.ROOT)}.json").bufferedReader()
+                .use { ShedEngineScope(JSONObject(it.readText())) }
+        }
+    }
+    private fun scopedEntries(register:ShedManualRegister,code:String)=register.entries(code).filter {
+        engineScope()?.allows(it,engine())==true
+    }
+    private fun scopedPages(library:ShedCodeIndex,code:String)=library.pages(code).filter {
+        engineScope()?.allows(it.document,engine())==true
+    }
+    private fun hasV6Map()=ShedPackSelection.hasCodeMap(activePack()) && engine()==ShedEngineScope.NA
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         try {
@@ -112,9 +130,9 @@ class ShedActivity: Activity() {
         val active=activePack()
         body.addView(text(c.title,24f));body.addView(text(when {
             active==null -> "Choose your active source pack below. Garage details do not choose or switch it."
-            ShedPackSelection.hasCodeMap(active) && match=="candidate" -> "Selected pack has a candidate VX naturally aspirated V6 source-family match. Exact build/calibration remains unverified."
-            ShedPackSelection.hasCodeMap(active) -> "Selected VX code map is an UNVERIFIED REFERENCE for this Garage car. Review the actual vehicle/engine before using any procedure."
-            else -> "Selected source: ${active.title}. Code lookup searches this library across its indexed chapters, including different engines/modules. Check the actual chapter's applicability; system-data checking is not implemented."
+            hasV6Map() && match=="candidate" -> "Selected pack has a candidate VX naturally aspirated V6 source-family match. Exact build/calibration remains unverified."
+            engine(active)==null -> "Choose this car's engine under Model packs before looking up engine-specific codes. No engine is guessed from Garage text or a scanner menu."
+            else -> "Selected reference: Holden ${active.model} · ${ShedEngineScope.title(active.model,engine(active))}. Other engine families are not used to fill missing entries. Check series, equipment and each chapter's conditions."
         },14f,true))
         if(!d.confirmed) body.addView(text("Vehicle applicability UNCONFIRMED. Scanner menu selection is not confirmation.",14f))
         val missing=ShedRules.missing(c,d)
@@ -122,6 +140,10 @@ class ShedActivity: Activity() {
         body.addView(button("Private diagnostic details · add / review") { editDetails() })
         body.addView(text("These supplements, optional VIN, codes and observations stay on this phone. They are not copied into Garage sharing, Friends, cloud records or publication previews. Existing shares are unchanged. Don't paste private identifiers into shared stories/mods.",12f,true))
         body.addView(button("Model packs") { modelPacks() })
+        if(active!=null) {
+            body.addView(text("Engine: "+(ShedEngineScope.title(active.model,engine(active)) ?: "Choose an engine"),18f).apply { tag="active_engine_heading" })
+            if(!active.legacy) body.addView(button("Choose / change engine") { modelPacks(active.model,true) }.apply { tag="shed_change_engine" })
+        }
         body.addView(text("Active pack",17f))
         val installed=store.installedPacks()
         val packSpinner=Spinner(this).apply {
@@ -160,7 +182,7 @@ class ShedActivity: Activity() {
         }
         body.addView(entry,LinearLayout.LayoutParams(-1,-2))
         body.addView(button("Look up codes & factory sources") { resultOffset=0;results() }.apply { tag="shed_find_codes" })
-        if(active!=null && !active.legacy) body.addView(button("Browse manual code register · audit incomplete") { manualRegister(0) }.apply { tag="manual_register_open" })
+        if(active!=null && !active.legacy && engine(active)!=null) body.addView(button("Browse selected-engine code register · audit incomplete") { manualRegister(0) }.apply { tag="manual_register_open" })
         body.addView(button("Import text report (.txt, .log, .csv)") { choose(82) })
         body.addView(text("This Android preview extracts code tokens from text only. PDF report text extraction, CTV decoding, live-reading assessment and automatic Yes/No branching are not implemented. The original factory PDF pages DO open below.",12f,true))
         body.addView(button("No code? Browse functional checks & sources") { sources() })
@@ -215,9 +237,10 @@ class ShedActivity: Activity() {
         body.addView(text("The importer accepts only the nine exact indexed PDFs, checks their size and SHA-256, and never executes PDF links or launches. No arbitrary ZIP paths are extracted.",12f,true))
         display(root,body)
     }
-    private fun modelPacks(model:String?=null) {
+    private fun modelPacks(model:String?=null,chooseEngine:Boolean=false) {
         startActivityForResult(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected).apply {
             if(model!=null) putExtra("pack_model",model)
+            putExtra("choose_engine",chooseEngine)
         },83)
     }
     private fun choose(code: Int) {
@@ -228,7 +251,7 @@ class ShedActivity: Activity() {
     }
     override fun onActivityResult(requestCode: Int,resultCode: Int,data: Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
-        if(requestCode==83) { safely { home() };return }
+        if(requestCode==83) { safely { if(screen=="results") results() else home() };return }
         val uri=data?.data ?: return
         if(resultCode!=RESULT_OK || requestCode !in listOf(81,82)) return
         if(requestCode==81) {
@@ -264,7 +287,7 @@ class ShedActivity: Activity() {
     }
     private fun sourceAvailable(doc:String):Boolean {
         val active=activePack() ?: return false
-        if(!ShedPackSelection.hasCodeMap(active)) return false
+        if(!hasV6Map()) return false
         return active.legacy || (ShedPackSelection.canUseVxLibrary(active) && diagnosticSources.modelDocument(doc)!=null)
     }
     private fun sourceFile(doc:String):File {
@@ -273,8 +296,9 @@ class ShedActivity: Activity() {
     }
     private fun warning(body: LinearLayout) {
         val c=car() ?: return;val d=details()
-        body.addView(text("Active source: "+(activePack()?.title ?: "None"),14f).apply { tag="active_source_heading" })
-        body.addView(text(if(ShedPackSelection.hasCodeMap(activePack()) && d.confirmed && ShedRules.match(ShedRules.effective(c,d))=="candidate") "Candidate source family for ${c.title}. Exact calibration/bulletins remain unverified; read all precautions and conditions." else "REFERENCE ONLY. Check the source chapter's vehicle, engine, series and system. A code meaning or page match is not a diagnosis or proof this procedure applies to your car.",14f))
+        val active=activePack()
+        body.addView(text("Active source: "+(active?.let { "Holden ${it.model} · "+(ShedEngineScope.title(it.model,engine(it)) ?: "engine not selected") } ?: "None"),17f).apply { tag="active_source_heading" })
+        body.addView(text(if(hasV6Map() && d.confirmed && ShedRules.match(ShedRules.effective(c,d))=="candidate") "Candidate source family for ${c.title}. Exact calibration/bulletins remain unverified; read all precautions and conditions." else "REFERENCE ONLY · Check series, module and equipment. A code is not a failed-part verdict.",13f))
     }
     private fun codeIndex(active:ShedInstalledPack?):ShedCodeIndex? {
         if(active==null || active.legacy) return null
@@ -290,38 +314,52 @@ class ShedActivity: Activity() {
         val register=manualRegister(active)
         screen="results";val root=root("Code lookup") { home() };val body=column();warning(body)
         val codes=ShedCodeQuery.codes(input)
-        body.addView(text("MANUALS ONLY · Outside/general code definitions have been removed. The manual register is extracted evidence, not a completed first-to-last audit or validated repair.",13f,true).apply { tag="manual_code_scope" })
-        body.addView(text(when {
+        body.addView(text("MANUALS ONLY · Extracted source descriptions. Audit incomplete; not a validated repair path.",13f,true).apply { tag="manual_code_scope" })
+        if(active!=null && !active.legacy) body.addView(button(if(engine(active)==null) "Choose engine to narrow results" else "Change engine") { modelPacks(active.model,true) }.apply { tag="lookup_change_engine" })
+        val coverage=text(when {
             library!=null && register!=null -> "${active!!.title}: ${library.documentsScanned} PDFs / ${library.pagesScanned} pages text-indexed for mentions only. ${register.codes.size} extracted code/slot entries across ${register.entryCount} source contexts; ${register.tablePages} detected table pages. ${register.rowsWithoutHeading} extracted table rows have no matched heading. ${library.pagesScanned-library.textPages} pages lack substantial text. Table detection, context and procedure reconciliation still need review; these counts do not establish complete coverage. No other pack is substituted."
             active?.legacy==true -> "Legacy VX NA V6 preview: existing 61-code source map only. Select an installed full VT/VX/VY library for its wider page index; nothing switches automatically."
             else -> "No factory pack selected. Choose an installed Active pack for manual-derived descriptions. No outside meaning or substitute pack is supplied."
-        },13f,true).apply { tag="pack_code_coverage" })
+        },13f,true).apply { tag="pack_code_coverage" }
+        val audit=column().apply { visibility=View.GONE;addView(coverage) }
+        body.addView(CheckBox(this).apply { text="Library coverage & audit details";setTextColor(look.muted);minHeight=dp(48);setOnCheckedChangeListener { _,checked -> audit.visibility=if(checked) View.VISIBLE else View.GONE } })
+        body.addView(audit)
         val procedures=catalog.getJSONObject("procedures")
         if(codes.isEmpty()) body.addView(text("No supported code tokens found. This is not a clean bill of health; use functional checks for symptoms without codes."))
         if(resultOffset !in codes.indices) resultOffset=0
         for(code in codes.drop(resultOffset).take(5)) {
             body.addView(text(code,24f))
-            val entries=register?.entries(code).orEmpty()
+            val entries=register?.let { scopedEntries(it,code) }.orEmpty()
             body.addView(text(if(entries.isEmpty()) "No verified manual-register description available for this selection. This does not invalidate the code, mean no fault, or justify using an outside definition. Review the actual module's manual." else
-                entries.take(6).joinToString("\n\n") { "${it.description}\n${it.context}\n${it.contextWarning}\n"+if(it.tablePage>0) "Source table · PDF page ${it.tablePage} · extraction pending review" else "Source heading · PDF page ${it.headingPages.first()} · extraction pending review" }).apply { tag="code_meaning_$code" })
-            if(entries.isNotEmpty()) body.addView(button("$code · all ${entries.size} manual entries & exact pages") { manualEntries(code,0) }.apply { tag="manual_entries_$code" })
-            if(ShedPackSelection.hasCodeMap(active) && procedures.has(code)) {
-                val p=procedures.getJSONObject(code);body.addView(text(p.getString("title")))
-                body.addView(text(if(p.getBoolean("reviewed")) "Existing reviewed VX naturally aspirated V6 source links. Other engines/modules use their own chapters below." else "Existing VX naturally aspirated V6 heading index; related repair links are not reviewed.",13f,true))
-                body.addView(button("$code · VX NA V6 tests & diagrams") { procedure(code) }.apply { tag="reviewed_code_$code" })
+                entries.map { it.description }.distinct().take(6).joinToString("\n")).apply { tag="code_meaning_$code" })
+            if(entries.isNotEmpty()) {
+                body.addView(text("${entries.size} source ${if(entries.size==1) "entry" else "entries"} · selected engine / shared systems · check module",12f,true))
+                body.addView(button(if(entries.size==1) "Open manual page" else "Open manual entries · ${entries.size}") {
+                    val row=entries.singleOrNull()
+                    if(row!=null) openManualPage(row.document,row.headingPages.firstOrNull() ?: row.tablePage)
+                    else manualEntries(code,0)
+                }.apply { tag="manual_entries_$code" })
             }
-            val pages=library?.pages(code).orEmpty()
+            val more=column().apply { visibility=View.GONE }
+            body.addView(CheckBox(this).apply { text="Source details & text mentions";setTextColor(look.muted);minHeight=dp(48);tag="code_details_$code";setOnCheckedChangeListener { _,checked -> more.visibility=if(checked) View.VISIBLE else View.GONE } })
+            if(entries.isNotEmpty()) more.addView(button("Source descriptions, contexts & exact pages") { manualEntries(code,0) })
+            if(hasV6Map() && procedures.has(code)) {
+                val p=procedures.getJSONObject(code)
+                more.addView(button(if(p.getBoolean("reviewed")) "Reviewed V6 source links" else "V6 source links · repair links not reviewed") { procedure(code) }.apply { tag="reviewed_code_$code" })
+            }
+            val pages=library?.let { scopedPages(it,code) }.orEmpty()
             if(pages.isNotEmpty()) {
-                body.addView(text("Factory text matches: ${pages.size} page(s) in ${pages.map { it.document }.distinct().size} chapter(s). Matches may be cross-references, not diagnostic definitions.",14f,true).apply { tag="factory_matches_$code" })
-                body.addView(button("$code · open selected-library page matches") { codeSources(code,0) }.apply { tag="code_sources_$code" })
-            } else body.addView(text(if(library!=null) "No exact $code text match found in the selected library's extracted PDF text. This does not invalidate the code or mean no fault. Browse chapters for image-only text/related symptoms; no factory procedure link is invented." else "No full-library page matches are available for this selection.",14f,true).apply { tag="factory_matches_$code" })
+                more.addView(text("Factory text matches: ${pages.size} page(s) in ${pages.map { it.document }.distinct().size} selected-engine/shared chapter(s). Passing mentions are not diagnostic definitions or confirmed engine applicability.",14f,true).apply { tag="factory_matches_$code" })
+                more.addView(button("Search text mentions · ${pages.size} pages") { codeSources(code,0) }.apply { tag="code_sources_$code" })
+            } else more.addView(text(if(library!=null) "No exact $code text match found in the selected engine/shared reference chapters. This does not invalidate the code or mean no fault. Unknown chapter applicability is separate; no other engine or factory procedure link is substituted." else "No full-library page matches are available for this selection.",14f,true).apply { tag="factory_matches_$code" })
+            body.addView(more)
         }
         if(codes.size>5) {
             body.addView(text("Codes ${resultOffset+1}–${minOf(resultOffset+5,codes.size)} of ${codes.size}. Up to 100 distinct entries are processed."))
             body.addView(button("Previous codes") { resultOffset=(resultOffset-5).coerceAtLeast(0);results() }.apply { isEnabled=resultOffset>0 })
             body.addView(button("Next codes") { resultOffset+=5;results() }.apply { isEnabled=resultOffset+5<codes.size })
         }
-        if(register!=null) body.addView(button("Browse manual code register · audit incomplete") { manualRegister(0) }.apply { tag="manual_register_open" })
+        if(register!=null && engine(active)!=null) body.addView(button("Browse selected-engine code register · audit incomplete") { manualRegister(0) }.apply { tag="manual_register_open" })
         if(active!=null) body.addView(button("Browse factory source chapters") { sources() })
         display(root,body)
     }
@@ -337,22 +375,22 @@ class ShedActivity: Activity() {
     private fun manualRegister(offset:Int,tableIndex:Int?=null) {
         val register=manualRegister(activePack()) ?: error("Choose an installed full manual pack.")
         val table=tableIndex?.let { register.tables[it] }
-        val sourceRows=table?.let { register.tableEntries(it) }
-        val codes=sourceRows?.map { it.code } ?: register.codes
-        require(offset in codes.indices)
+        val sourceRows=table?.let { register.tableEntries(it).filter { row -> engineScope()?.allows(row,engine())==true } }
+        val codes=sourceRows?.map { it.code } ?: register.codes.filter { scopedEntries(register,it).isNotEmpty() }
+        require(offset==0 || offset in codes.indices)
         screen="manual_register";val root=root("Manual code register") { results() };val body=column();warning(body)
         body.addView(text("AUDIT INCOMPLETE · Source-table and heading extraction only. Missing entries, ambiguous context, grouped headings and procedure cross-references still need first-to-last review. A matched heading is not a reviewed procedure.",14f,true).apply { tag="manual_audit_status" })
         if(table!=null) body.addView(text("${table.context}\nPDF table page ${table.page} · ${codes.size} extracted rows in source order",14f))
-        else body.addView(text("${register.codes.size} distinct code/slot entries · ${register.entryCount} source contexts · ${register.tablePages} detected table pages. First ${codes.first()} · last ${codes.last()}. Not an exhaustive manual inventory.",14f))
+        else body.addView(text("${codes.size} code/slot values in selected-engine / shared contexts. ${if(codes.isNotEmpty()) "First ${codes.first()} · last ${codes.last()}." else "No reconciled entries for this selection."} Other engines and unresolved row context are not substituted. Not an exhaustive manual inventory.",14f))
         body.addView(button("Browse detected tables in manual order") { manualTables(0) }.apply { tag="manual_tables_open" })
         for(i in offset until minOf(offset+5,codes.size)) {
             val code=codes[i]
-            val rows=if(sourceRows!=null) listOf(sourceRows[i]) else register.entries(code)
+            val rows=if(sourceRows!=null) listOf(sourceRows[i]) else scopedEntries(register,code)
             body.addView(text(code,23f))
             body.addView(text(rows.joinToString("\n") { "${it.description} · ${it.context}\n${it.contextWarning}" },14f).apply { tag="register_code_$code" })
             body.addView(button("$code · source entries & PDF pages") { manualEntries(code,0) })
         }
-        body.addView(text("Entries ${offset+1}–${minOf(offset+5,codes.size)} of ${codes.size}").apply { tag="manual_register_position" })
+        body.addView(text("Entries ${if(codes.isEmpty()) 0 else offset+1}–${minOf(offset+5,codes.size)} of ${codes.size}").apply { tag="manual_register_position" })
         body.addView(button("First entries") { manualRegister(0,tableIndex) }.apply { isEnabled=offset>0;tag="manual_register_first" })
         body.addView(button("Previous entries") { manualRegister(offset-5,tableIndex) }.apply { isEnabled=offset>0;tag="manual_register_previous" })
         body.addView(button("Next entries") { manualRegister(offset+5,tableIndex) }.apply { isEnabled=offset+5<codes.size;tag="manual_register_next" })
@@ -361,22 +399,23 @@ class ShedActivity: Activity() {
     }
     private fun manualTables(offset:Int) {
         val register=manualRegister(activePack()) ?: error("Choose an installed full manual pack.")
-        require(offset in register.tables.indices)
+        val indices=register.tables.indices.filter { i -> register.tableEntries(register.tables[i]).any { engineScope()?.allows(it,engine())==true } }
+        require(offset==0 || offset in indices.indices)
         screen="manual_tables";val root=root("Detected source tables") { manualRegister(0) };val body=column();warning(body)
-        body.addView(text("AUDIT INCOMPLETE · ${register.tablePages} detected table pages, not proof every manual table has been found. Open each table's original page and reconcile all rows, variants and cross-references.",14f,true))
-        for(i in offset until minOf(offset+6,register.tables.size)) {
+        body.addView(text("AUDIT INCOMPLETE · ${indices.size} detected table pages with selected-engine/shared entries; not proof every manual table has been found. Original PDF tables can contain additional variants. Check the actual row and conditions.",14f,true))
+        for(i in indices.drop(offset).take(6)) {
             val table=register.tables[i]
             body.addView(text("${table.context}\nPDF page ${table.page} · ${table.codes.size} extracted rows · ${table.codes.first()} to ${table.codes.last()}",14f))
             body.addView(button("Table ${i+1} · first-to-last rows") { manualRegister(0,i) }.apply { tag="manual_table_$i" })
             body.addView(button("Table ${i+1} · original PDF page ${table.page}") { openManualPage(table.document,table.page) })
         }
         body.addView(button("Previous tables") { manualTables(offset-6) }.apply { isEnabled=offset>0 })
-        body.addView(button("Next tables") { manualTables(offset+6) }.apply { isEnabled=offset+6<register.tables.size })
+        body.addView(button("Next tables") { manualTables(offset+6) }.apply { isEnabled=offset+6<indices.size })
         display(root,body)
     }
     private fun manualEntries(code:String,offset:Int) {
         val register=manualRegister(activePack()) ?: error("Choose an installed full manual pack.")
-        val entries=register.entries(code);require(offset in entries.indices)
+        val entries=scopedEntries(register,code);require(offset in entries.indices)
         screen="manual_entries";val root=root("$code · manual entries") { results() };val body=column();warning(body)
         body.addView(text("SOURCE EXTRACTION · pending review. Entries are not merged across engines/modules. Table slots marked Not Used remain Not Used. A heading match is not proof the complete procedure or every required cross-reference is present.",14f,true))
         for(row in entries.drop(offset).take(4)) {
@@ -395,14 +434,16 @@ class ShedActivity: Activity() {
         val active=activePack() ?: error("Select the source pack again.")
         val register=manualRegister(active) ?: error("Select a full reference library.")
         register.requirePage(active,document,page)
+        require(engineScope(active)?.allows(document,engine(active))==true) { "Engine selection changed; repeat the lookup." }
         startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected)
             .putExtra("pack_model",active.model).putExtra("source_pack_id",active.id)
+            .putExtra("source_engine",engine(active))
             .putExtra("source_kind","manual_entry").putExtra("source_document",document).putExtra("source_page",page))
     }
     private fun codeSources(code:String,offset:Int) {
         val active=activePack() ?: error("Select the source pack again.")
         val library=codeIndex(active) ?: error("Select a full reference library.")
-        val pages=library.pages(code)
+        val pages=scopedPages(library,code)
         require(offset in pages.indices)
         screen="code_sources";val root=root("$code · source matches") { results() };val body=column();warning(body)
         body.addView(text("${pages.size} exact text matches · ${active.title}. DTC-labelled pages are ranked before passing mentions; index/contents pages rank last. None is automatically a reviewed repair procedure. Original PDF page numbers, not printed section numbers.",13f,true))
@@ -413,6 +454,7 @@ class ShedActivity: Activity() {
                 require(activePack()==active) { "Active pack changed; repeat the lookup." }
                 startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected)
                     .putExtra("pack_model",active.model).putExtra("source_pack_id",active.id)
+                    .putExtra("source_engine",engine(active))
                     .putExtra("source_document",hit.document).putExtra("source_page",hit.page))
             }.apply { tag="code_page_${hit.document}_${hit.page}" })
         }
@@ -422,7 +464,7 @@ class ShedActivity: Activity() {
         display(root,body)
     }
     private fun procedure(code: String) {
-        if(!ShedPackSelection.hasCodeMap(activePack())) { results();return }
+        if(!hasV6Map()) { results();return }
         lastCode=code;screen="procedure";val root=root(code+" · factory sources") { results() };val body=column();warning(body)
         val p=catalog.getJSONObject("procedures").getJSONObject(code);body.addView(text(p.getString("title"),20f))
         body.addView(text("Follow the factory OBD starting sequence, conditions and test branches. This app does not select the next Yes/No branch or tell you to replace a part.",14f,true))

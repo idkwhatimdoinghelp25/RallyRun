@@ -3,6 +3,35 @@
 The lookup uses the **selected manuals only**. It does not diagnose a vehicle.
 The old outside dictionary has been removed from both code and app assets.
 
+## Engine choice (v0.38)
+
+Select the engine at Model packs → Holden → model. The choice is private and
+per Garage car/model, and explicitly activates an already-installed model pack.
+It never changes Garage fields, sharing, PDFs, pack identities or notes. There
+is no automatic engine inference or migration to a guessed default. The legacy
+VX naturally aspirated preview retains its explicit N/A-only source identity.
+
+`ShedEngineScope` narrows source descriptions, tables/register navigation,
+chapter browsing and text mentions to the selected engine reference family.
+VX's separate factory V6, supercharged V6 and Gen III V8 directories are kept
+separate. VT's base V6 powertrain chapter contains both V6 variants/conditions;
+original VT V8 and Gen III V8 chapters remain distinct. Other classification
+uses explicit chapter-heading engine wording, or identified shared-system
+headings. Missing engine wording alone is not proof of shared applicability.
+Unclassified chapters are available separately as unresolved references. Rows
+with existing unresolved-context warnings do not become normal engine matches.
+
+This is a **chapter/reference-family filter, not a completed applicability
+audit**. Shared original PDFs may cover multiple engines, equipment levels,
+series and body variants. Read the actual subsection before a procedure. The
+complete unfiltered extracted evidence remains in the assets for future audit;
+the app does not replace a missing engine-specific definition with another one.
+
+Results now separate the main manual source action from expandable source
+contexts, legacy source links and secondary text-mention search. Audit counts
+remain available, explicitly for the full installed library, not filtered
+coverage. New diagnostic reader links carry and revalidate the engine choice.
+
 ## Manual register — extraction pending review
 
 `dtc-{vt,vx,vy}.json` contains short descriptions from explicit DTC tables and

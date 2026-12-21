@@ -1,3 +1,27 @@
+# v0.38.0 — choose the engine in Model packs
+
+- Model packs → Holden → VT / VX / VY → choose naturally aspirated V6,
+  supercharged V6 or Gen III V8. VT also separates the original non-Gen III V8.
+  The choice is saved privately per Garage car and model, not inferred from
+  scanner text, copied to Garage or shared.
+- An installed model library is reused unchanged: no re-download, uninstall,
+  storage clearing or backend migration. Choosing an engine in an installed
+  library explicitly selects that model as the active reference.
+- Code descriptions, register/table browsing, source mentions and chapter
+  browsing narrow to the selected engine family and identified shared systems.
+  No other engine or outside dictionary fills gaps. Unset choices fail closed;
+  unknown chapter applicability is separate and unresolved table rows are
+  withheld from confirmed-family lookup. Shared chapters still require checking
+  the original subsection, series, equipment and transmission.
+- Results show compact manual descriptions and one main source action. Original
+  contexts, audit counts, legacy V6 links and text mentions are secondary details.
+  Unreviewed repair links are not labelled as reviewed tests/diagrams. Legacy
+  VX N/A source links are unavailable for supercharged/V8 selections.
+- The manual audit remains **incomplete**. No PDFs or register evidence are
+  removed; this is reference-family filtering, not validation of every row or
+  a claim of complete diagnostic coverage. Existing privacy/signature/upgrade
+  gates remain, with five additional engine-flow emulator tests (40 total).
+
 # v0.37.0 — manual-only DTC register; audit explicitly incomplete
 
 - **Correction:** v0.36's outside/community definitions were not derived from

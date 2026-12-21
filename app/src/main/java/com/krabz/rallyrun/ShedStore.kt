@@ -25,6 +25,24 @@ class ShedStore(context: Context) {
     fun selectCar(id: String) { key(id);prefs.edit().putString("selected_car",id).apply() }
     fun installedFolder()=prefs.getString("installed_folder",null)
     fun activePackId()=prefs.getString("active_pack_id",null)
+    private fun engineKey(carId:String,model:String):String {
+        key(carId);ShedModelRules.requireAvailable(model)
+        return "engine_profile_v1:$carId:$model"
+    }
+    fun engine(carId:String?,model:String):String? {
+        if(carId==null) return null
+        val value=prefs.getString(engineKey(carId,model),null)
+        return value?.takeIf { id -> ShedEngineScope.choices(model).any { it.id==id } }
+    }
+    fun selectEngine(carId:String,model:String,engine:String) {
+        require(ShedEngineScope.choices(model).any { it.id==engine }) { "Choose an engine for this model." }
+        val name=engineKey(carId,model);val prior=prefs.getString(name,null)
+        if(!prefs.edit().putString(name,engine).commit()) {
+            prefs.edit().putString(name,prior).commit()
+            error("Could not save the engine choice; previous selection was kept.")
+        }
+        check(prefs.getString(name,null)==engine) { "Could not verify the engine choice." }
+    }
     fun selectActivePack(id:String) {
         require(installedPacks().any { it.id==id }) { "Select an installed pack." }
         val prior=prefs.getString("active_pack_id",null)

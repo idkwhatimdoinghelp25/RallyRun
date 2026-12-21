@@ -17,10 +17,11 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class ShedCodeDeviceTest {
     private val context get()=InstrumentationRegistry.getInstrumentation().targetContext
-    private fun seed(model:String):ShedStore {
+    private fun seed(model:String,engine:String=ShedEngineScope.NA):ShedStore {
         val store=ShedStore(context);store.markPrompted()
         val car=GarageCar("lookup-"+UUID.randomUUID(),"Synthetic lookup car",mapOf("make" to "Holden","model" to model))
         PersonalStore(context).add(car);store.selectCar(car.id)
+        store.selectEngine(car.id,model,engine)
         store.installModel(model,"pack-"+UUID.randomUUID());store.selectActivePack(ShedPackSelection.modelId(model))
         return store
     }
@@ -49,7 +50,7 @@ class ShedCodeDeviceTest {
         }
     }
     @Test fun sourceMatchesArePaginatedAndBackReturnsToTheLookup() {
-        seed("VX")
+        seed("VX",ShedEngineScope.V8)
         ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 lookup(activity,"P0101").findViewWithTag<View>("code_sources_P0101").performClick()
@@ -63,12 +64,13 @@ class ShedCodeDeviceTest {
                 @Suppress("DEPRECATION")
                 activity.onBackPressed()
                 assertNotNull(root().findViewWithTag<View>("code_meaning_P0101"))
-                assertNotNull(root().findViewWithTag<View>("reviewed_code_P0101"))
+                assertNull(root().findViewWithTag<View>("reviewed_code_P0101"))
+                assertNotNull(root().findViewWithTag<View>("manual_entries_P0101"))
             }
         }
     }
     @Test fun numericDtcLookupUsesItsOwnManualDescriptionWithoutInventingMissingMeanings() {
-        seed("VX")
+        seed("VX",ShedEngineScope.SC)
         ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val result=lookup(activity,"DTC 31, P1100")
@@ -126,7 +128,8 @@ class ShedCodeDeviceTest {
                 val result=lookup(activity,"P0012, P0101")
                 assertTrue(result.findViewWithTag<TextView>("code_meaning_P0012").text.contains("normal when engine is not running"))
                 assertFalse(result.findViewWithTag<TextView>("code_meaning_P0012").text.contains("Camshaft"))
-                assertTrue(result.findViewWithTag<TextView>("code_meaning_P0101").text.contains("GEN III V8"))
+                assertTrue(result.findViewWithTag<TextView>("code_meaning_P0101").text.contains("Mass Air Flow (MAF) Sensor Out of Range"))
+                assertFalse(result.findViewWithTag<TextView>("code_meaning_P0101").text.contains("MAF Sensor Performance"))
                 result.findViewWithTag<View>("manual_register_open").performClick()
                 fun root()=activity.findViewById<View>(android.R.id.content)
                 assertTrue(root().findViewWithTag<TextView>("manual_audit_status").text.contains("AUDIT INCOMPLETE"))
@@ -135,12 +138,13 @@ class ShedCodeDeviceTest {
                 assertFalse(root().findViewWithTag<View>("manual_register_next").isEnabled)
                 assertNotNull(root().findViewWithTag<View>("register_code_P1870"))
                 root().findViewWithTag<View>("manual_register_first").performClick()
-                assertNotNull(root().findViewWithTag<View>("register_code_12"))
+                assertNotNull(root().findViewWithTag<View>("register_code_17"))
                 root().findViewWithTag<View>("manual_tables_open").performClick()
-                root().findViewWithTag<View>("manual_table_0").performClick()
-                assertNotNull(root().findViewWithTag<View>("register_code_12"))
+                assertNull(root().findViewWithTag<View>("manual_table_0"))
+                root().findViewWithTag<View>("manual_table_2").performClick()
+                assertNotNull(root().findViewWithTag<View>("register_code_P0012"))
                 root().findViewWithTag<View>("manual_register_last").performClick()
-                assertNotNull(root().findViewWithTag<View>("register_code_83"))
+                assertNotNull(root().findViewWithTag<View>("register_code_P0601"))
                 assertEquals(ShedPackSelection.modelId("VX"),store.activePackId())
             }
         }

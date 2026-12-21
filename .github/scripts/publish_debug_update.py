@@ -78,7 +78,27 @@ def main():
             'draft':True,'prerelease':True,'make_latest':'false',
             'body':f'''Debug channel only. Main and its releases are unchanged.
 
-## New in v0.37: manual-only register; audit explicitly incomplete
+## New in v0.38: model then engine; focused diagnostic results
+
+Choose N/A V6, supercharged V6 or Gen III V8 under Model packs. VT also separates
+the original non-Gen III V8 family. The explicit choice is saved privately for
+each Garage car/model and activates the installed model reference. No existing
+library needs downloading again, and Garage/sharing fields and notes stay intact.
+
+Manual descriptions, register/table browsing, text matches and chapters narrow
+to that engine family and identified shared systems. Unset engines do not guess;
+missing entries do not borrow another engine or outside definitions. Unknown
+chapter applicability is separate, and unresolved table rows are not promoted
+to confirmed-family matches. Shared PDFs still require checking the actual
+subsection, series, transmission and equipment. Manual audit remains incomplete.
+
+Code results have a compact description and main manual-source action. Coverage,
+source contexts, correctly labelled legacy V6 links and text mentions are
+secondary details. V6 N/A legacy links cannot appear for supercharged/V8 choices.
+Five extra emulator tests cover the engine flow (40 total); existing signature,
+upgrade, permission and privacy checks remain in place. No manual assets change.
+
+## Previous v0.37: manual-only register; audit explicitly incomplete
 
 The outside/community dictionary used in v0.36 was not manual-derived. It is
 removed from the app and lookup, with no outside fallback for missing entries.

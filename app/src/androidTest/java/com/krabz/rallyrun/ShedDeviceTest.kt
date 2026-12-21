@@ -23,6 +23,7 @@ class ShedDeviceTest {
         val car=GarageCar("active-pack-"+UUID.randomUUID(),"Synthetic incomplete car",mapOf("make" to "Holden","model" to "VX"))
         PersonalStore(context).add(car);store.selectCar(car.id)
         for(model in listOf("VT","VX")) store.installModel(model,"pack-"+UUID.randomUUID())
+        for(model in listOf("VT","VX")) store.selectEngine(car.id,model,ShedEngineScope.NA)
         val vt=ShedPackSelection.modelId("VT");val vx=ShedPackSelection.modelId("VX")
         store.selectActivePack(vt)
         ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
@@ -34,7 +35,8 @@ class ShedDeviceTest {
                 assertTrue(result.findViewWithTag<android.widget.TextView>("pack_code_coverage").text.contains("Holden VT"))
                 assertTrue(result.findViewWithTag<android.widget.TextView>("pack_code_coverage").text.contains("No other pack"))
                 assertNull(result.findViewWithTag<View>("reviewed_code_P0101"))
-                assertNotNull(result.findViewWithTag<View>("code_sources_P0101"))
+                assertNull(result.findViewWithTag<View>("code_sources_P0101"))
+                assertTrue(result.findViewWithTag<android.widget.TextView>("code_meaning_P0101").text.contains("No verified manual-register description"))
                 @Suppress("DEPRECATION")
                 activity.onBackPressed()
                 val selector=activity.findViewById<View>(android.R.id.content).findViewWithTag<android.widget.Spinner>("active_pack_selector")

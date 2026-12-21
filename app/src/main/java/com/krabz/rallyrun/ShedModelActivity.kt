@@ -25,6 +25,9 @@ class ShedModelActivity: Activity() {
     private var model:String?=null
     private var index:JSONObject?=null
     private var group:Int?=null
+    private var choosingEngine=false
+    private var browsingEngine:String?=null
+    private var showUnresolved=false
     private var offset=0
     private var showingPdf=false
     private var linkedSource=false
@@ -87,6 +90,7 @@ class ShedModelActivity: Activity() {
         val car=PersonalStore(this).read().cars.firstOrNull { it.id==id } ?: return emptyMap()
         return ShedRules.effective(car,store.read(id))
     }
+    private fun selectedEngine():String?=model?.let { store.engine(intent.getStringExtra("car_id"),it) } ?: browsingEngine
     override fun onCreate(saved:Bundle?) {
         super.onCreate(saved)
         val trip=TripStore(this).read()
@@ -99,6 +103,7 @@ class ShedModelActivity: Activity() {
             val requested=if(saved!=null) saved.getString("viewer_document") else intent.getStringExtra("source_document")
             if(initial!=null) {
                 manufacturer="holden";openModel(initial)
+                if(requested==null && selectedEngine()!=null && !intent.getBooleanExtra("choose_engine",false) && saved?.getBoolean("engine_picker")!=true) library()
                 if(requested!=null) {
                     val data=index!!;val docs=data.getJSONArray("documents")
                     val doc=(0 until docs.length()).map { docs.getJSONObject(it) }.singleOrNull { it.getString("id")==requested }
@@ -109,6 +114,10 @@ class ShedModelActivity: Activity() {
                             ?: error("Select the source pack again before opening this match.")
                         require(active.id==intent.getStringExtra("source_pack_id") && active.model==initial && !active.legacy)
                         require(active.folder==store.modelFolder(initial))
+                        intent.getStringExtra("source_engine")?.let { engine ->
+                            require(engine==store.engine(intent.getStringExtra("car_id"),initial)) { "Engine selection changed; repeat the lookup." }
+                            require(ShedEngineScope(data).allows(requested,engine)) { "This chapter is not in the selected engine reference." }
+                        }
                         require(requested==intent.getStringExtra("source_document"))
                         val kind=intent.getStringExtra("source_kind")
                         require(kind==null || kind=="manual_entry")
@@ -146,7 +155,8 @@ class ShedModelActivity: Activity() {
         model=null;index=null;group=null;showingPdf=false;offset=0
         val root=root(make.name+" model packs") { home() };val body=column()
         val matched=ShedModelRules.model(fields())
-        body.addView(text("One model, one pack",24f))
+        body.addView(text("Choose your model, then engine",24f))
+        body.addView(text("Keep one installed library; choose N/A V6, supercharged V6 or your V8 family to narrow chapters and code lookup. Engine choices stay private on this phone."))
         body.addView(text(if(matched!=null) "Garage model: $matched. Matching is local; VIN is not needed or uploaded." else "No unambiguous model match. Review your private make/model/series details; no pack is guessed."))
         body.addView(text("These are factory-source reference libraries, not complete-coverage promises or automatic diagnosis. Check series, engine, body, transmission and each chapter's conditions. Use while parked."))
         for(value in make.models) {
@@ -158,7 +168,10 @@ class ShedModelActivity: Activity() {
                 body.addView(text("${make.name} $value"+if(value==matched) " · model match" else "",21f))
                 val megabytes=catalog.getLong("archive_bytes")/1_000_000.0
                 body.addView(text("${catalog.getJSONArray("documents").length()} source PDFs · ${String.format(java.util.Locale.ROOT,"%.1f",megabytes)} MB download · "+if(installed) "Installed" else "Not installed"))
-                body.addView(button(value) {
+                store.engine(intent.getStringExtra("car_id"),value)?.let { engine ->
+                    body.addView(text("Selected: ${ShedEngineScope.title(value,engine)}",15f))
+                }
+                body.addView(button("$value · choose engine") {
                     if(ShedModelRules.compatible(fields(),value)) openModel(value)
                     else AlertDialog.Builder(this).setTitle("$value reference only")
                         .setMessage("This is not a model match for the selected Garage car. No vehicle-specific diagnosis is offered. Browse another model only as an explicitly unverified reference.")
@@ -178,13 +191,42 @@ class ShedModelActivity: Activity() {
     private fun openModel(value:String) {
         ShedPackCatalog.requireAvailable(manufacturer ?: "holden",value)
         manufacturer=manufacturer ?: "holden"
-        ShedModelRules.requireAvailable(value);model=value;index=readIndex(value);group=null;offset=0;library()
+        if(model!=value) browsingEngine=null
+        ShedModelRules.requireAvailable(value);model=value;index=readIndex(value);group=null;offset=0;enginePicker()
+    }
+    private fun enginePicker() {
+        choosingEngine=true;showingPdf=false;linkedSource=false;viewingDocument=null;group=null;offset=0;showUnresolved=false
+        val value=model ?: return
+        val root=root("$value · engine choice") { manufacturerHome(manufacturer ?: "holden") };val body=column()
+        body.addView(text("Which engine do you use?",24f))
+        body.addView(text("Choose the actual engine, not a scanner menu. This narrows the reference family; series, transmission and equipment still need checking. No other engine is used to fill missing code entries."))
+        val carId=intent.getStringExtra("car_id")
+        val car=PersonalStore(this).read().cars.firstOrNull { it.id==carId }
+        body.addView(text(if(car!=null) "Saved separately for ${car.title} · Holden $value. Garage and sharing details are not changed." else "Browsing only. Open Model packs from your selected Garage car in the Shed to save an engine choice."))
+        val current=selectedEngine()
+        for(choice in ShedEngineScope.choices(value)) {
+            body.addView(button(choice.title+if(choice.id==current) " · selected" else "") {
+                if(car!=null) {
+                    store.selectEngine(car.id,value,choice.id)
+                    if(store.modelFolder(value)!=null) store.selectActivePack(ShedPackSelection.modelId(value))
+                } else browsingEngine=choice.id
+                library()
+            }.apply { tag="pack_engine_${choice.id}" })
+        }
+        body.addView(text("${if(store.modelFolder(value)!=null) "Library already installed. No download needed." else "Download or import the model library after choosing an engine."} Changing engine does not remove or replace any PDFs."))
+        display(root,body)
     }
     private fun library() {
+        if(selectedEngine()==null) { enginePicker();return }
+        choosingEngine=false
         showingPdf=false;linkedSource=false;viewingDocument=null
         val value=model ?: return;val data=index ?: return
-        val root=root("$value reference library") { if(group!=null) { group=null;offset=0;library() } else manufacturerHome(manufacturer ?: "holden") }
+        val scope=ShedEngineScope(data);val engine=selectedEngine()
+        val root=root("$value reference library") { if(group!=null) { group=null;offset=0;library() } else enginePicker() }
         val body=column()
+        body.addView(text("Holden $value · ${ShedEngineScope.title(value,engine)}",21f).apply { tag="pack_engine_heading" })
+        body.addView(button("Change engine") { enginePicker() }.apply { tag="pack_change_engine" })
+        body.addView(text("Showing this engine family and shared-system reference chapters. Shared chapters may contain other variants: check the actual subsection. Unknown chapter applicability is kept separate. Manual audit incomplete.",14f))
         body.addView(text(if(ShedModelRules.compatible(fields(),value)) "$value MODEL FAMILY ONLY. Exact variant applicability is unverified." else "OTHER MODEL — UNVERIFIED REFERENCE ONLY.",17f))
         body.addView(text(data.getString("notice")))
         val installed=store.modelFolder(value)!=null
@@ -208,15 +250,20 @@ class ShedModelActivity: Activity() {
         })
         if(store.modelFolder(value)==null) body.addView(text("Import this model's ZIP to open its chapters. Importing cannot activate another model's archive or replace the old VX diagnostic preview."))
         val groups=data.getJSONArray("groups")
+        val rows=data.getJSONArray("documents")
+        val allDocs=(0 until rows.length()).map { rows.getJSONObject(it) }
+        val eligible=allDocs.filter { scope.allows(it.getString("id"),engine) }
         if(group==null) {
             for(i in 0 until groups.length()) {
                 val row=groups.getJSONObject(i)
-                body.addView(button(row.getString("title")) { group=row.getInt("id");offset=0;library() })
+                val count=eligible.count { it.getInt("group")==row.getInt("id") }
+                body.addView(button(row.getString("title")+" · $count chapters") { group=row.getInt("id");offset=0;showUnresolved=false;library() }.apply { isEnabled=count>0 })
             }
+            val unknown=allDocs.count { scope.unresolved(it.getString("id")) }
+            if(unknown>0) body.addView(button("Unresolved chapter applicability · $unknown · reference only") { showUnresolved=true;group=-1;offset=0;library() })
         } else {
-            body.addView(text(groups.getJSONObject(group!!).getString("title"),20f))
-            val rows=data.getJSONArray("documents")
-            val docs=(0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.getInt("group")==group }
+            body.addView(text(if(showUnresolved) "Unresolved applicability · not confirmed for your engine" else groups.getJSONObject(group!!).getString("title"),20f))
+            val docs=if(showUnresolved) allDocs.filter { scope.unresolved(it.getString("id")) } else eligible.filter { it.getInt("group")==group }
             for(doc in docs.drop(offset).take(35)) {
                 body.addView(button(doc.getString("source")+"\n"+doc.getString("title")) {
                     if(store.modelFolder(value)==null) message("Import the $value model ZIP first.") else viewer(doc,1)
@@ -248,6 +295,7 @@ class ShedModelActivity: Activity() {
                 check(!Thread.currentThread().isInterrupted) { "Installation stopped. Previous packs were kept." }
                 reportProgress(ShedPackProgress(ShedPackPhase.ACTIVATE))
                 store.installModel(target,directory.name)
+                if(store.engine(intent.getStringExtra("car_id"),target)!=null) store.selectActivePack(ShedPackSelection.modelId(target))
             }
             runOnUiThread { importing=false;if(!isFinishing && !isDestroyed) {
                 outcome.fold({ message("$target model pack verified and installed.");safely { openModel(target) } },{ message(it.message ?: "Model import failed; existing packs were kept.") })
@@ -273,6 +321,7 @@ class ShedModelActivity: Activity() {
                 check(!downloadCancelled && !Thread.currentThread().isInterrupted) { "Installation stopped. Previous packs were kept." }
                 reportProgress(ShedPackProgress(ShedPackPhase.ACTIVATE))
                 store.installModel(value,directory.name)
+                if(store.engine(intent.getStringExtra("car_id"),value)!=null) store.selectActivePack(ShedPackSelection.modelId(value))
             }
             runOnUiThread {
                 importing=false;downloadActive=false
@@ -329,9 +378,10 @@ class ShedModelActivity: Activity() {
         }
     }
     @Deprecated("Legacy Android navigation")
-    override fun onBackPressed() { if(downloadActive) downloadCancelled=true;safely { when { showingPdf && linkedSource -> finish();showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null -> manufacturerHome(manufacturer ?: "holden");manufacturer!=null -> home();else -> finish() } } }
+    override fun onBackPressed() { if(downloadActive) downloadCancelled=true;safely { when { showingPdf && linkedSource -> finish();showingPdf -> library();group!=null -> { group=null;offset=0;library() };model!=null && !choosingEngine -> enginePicker();model!=null -> manufacturerHome(manufacturer ?: "holden");manufacturer!=null -> home();else -> finish() } } }
     override fun onSaveInstanceState(saved:Bundle) {
         saved.putString("pending_model",pendingModel);saved.putString("model",model)
+        saved.putBoolean("engine_picker",choosingEngine)
         saved.putString("viewer_document",viewingDocument);saved.putInt("viewer_page",viewingPage)
         saved.putBoolean("linked_source",linkedSource);super.onSaveInstanceState(saved)
     }
