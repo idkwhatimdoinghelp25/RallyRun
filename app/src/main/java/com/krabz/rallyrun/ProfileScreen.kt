@@ -22,6 +22,7 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
     private val images=TripImages(host)
     private var editor: Dialog?=null
     private var confirmation: Dialog?=null
+    private var vinDecoder: GarageVinDialog?=null
     private var ring: MyRingScreen?=null
     private fun dp(n: Int)=(host.resources.displayMetrics.density*n).toInt()
     private fun column()=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL }
@@ -168,6 +169,7 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
     }
     private fun editDialog(title: String, setup: (LinearLayout,Dialog) -> Unit) {
         editor?.dismiss();val dialog=Dialog(host,android.R.style.Theme_Material_NoActionBar);editor=dialog
+        dialog.setOnDismissListener { vinDecoder?.dismiss();vinDecoder=null }
         val root=page(title) { dialog.dismiss() };val body=column()
         setup(body,dialog)
         root.addView(ScrollView(host).apply { addView(body) },LinearLayout.LayoutParams(-1,0,1f))
@@ -217,6 +219,14 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
             body.addView(button("Link photos / videos · ${draft.memories.size}/${PersonalEdits.MAX_MEDIA}") { if (save()) { dialog.dismiss();chooseMedia(PersonalMedia.CAR_MEMORIES,draft.id) } })
             body.addView(text("Text saves before opening the picker. Original media is linked, not copied or deleted. Back closes without saving unsaved text.",12f,true))
             val extras=column().apply { visibility=View.GONE }
+            body.addView(button("Decode VIN · review before autofill") {
+                vinDecoder?.dismiss()
+                vinDecoder=GarageVinDialog(host,inputs.mapValues { it.value.text.toString() }) { reviewed ->
+                    reviewed.forEach { (key,value) -> inputs[key]?.setText(value) }
+                    extras.visibility=View.VISIBLE
+                    Toast.makeText(host,"Selected details applied to this draft. Review, then Save car details.",Toast.LENGTH_LONG).show()
+                }.apply { show() }
+            })
             body.addView(button("Optional spec sheet · show / hide") { extras.visibility=if (extras.visibility==View.VISIBLE) View.GONE else View.VISIBLE })
             for ((key,label) in GarageFields.labels) if (key !in listOf("info","mods")) inputs[key]=field(extras,label,draft.fields[key].orEmpty(),GarageFields.limit(key))
             extras.addView(button("Save car details") { if (save()) { dialog.dismiss();car(draft.id) } })
@@ -229,5 +239,5 @@ class ProfileScreen(private val host: Activity, private val trips: () -> Unit,
             })
         }
     }
-    override fun dismiss() { ring?.dismiss();confirmation?.dismiss();editor?.dismiss();images.close();super.dismiss() }
+    override fun dismiss() { vinDecoder?.dismiss();ring?.dismiss();confirmation?.dismiss();editor?.dismiss();images.close();super.dismiss() }
 }

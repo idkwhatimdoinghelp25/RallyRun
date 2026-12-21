@@ -91,7 +91,9 @@ jobs:
           tripmap=[c for c in cases if c.get('classname','').endswith('TripMapLayoutDeviceTest')]
           installers=[c for c in cases if c.get('classname','').endswith('InstallerDeviceTest')]
           shed=[c for c in cases if c.get('classname','').endswith('ShedDeviceTest')]
-          assert tests == 25 and failed == 0 and len(video)==6 and len(layout)==6 and len(friends)==2 and len(tripmap)==2 and len(installers)==2 and len(shed)==7, (tests,failed,len(video),len(layout),len(friends),len(tripmap),len(installers),len(shed))
+          vin=[c for c in cases if c.get('classname','').endswith('GarageVinDeviceTest')]
+          assert tests == 28 and failed == 0 and len(video)==6 and len(layout)==6 and len(friends)==2 and len(tripmap)==2 and len(installers)==2 and len(shed)==7 and len(vin)==3, (tests,failed,len(video),len(layout),len(friends),len(tripmap),len(installers),len(shed),len(vin))
+          print('::notice title=Garage VIN review::3 Android emulator tests passed: field-by-field draft-only apply, preservation of existing values and stored Garage data, cancel/back, K-family ambiguity and unsupported/conflicting-input rejection.')
           print('::notice title=Model packs and Shed::7 Android emulator tests passed: persistent active pack selection and no cross-pack code fallback, inline byte/verification progress, eight exact VX source mappings with no VT borrowing, manufacturer navigation, private supplements, catalogue coverage, and local PDF rendering/zoom.')
           print('::notice title=Installer safety::2 Android emulator tests passed: real signed APK identification and current-version protection; private FileProvider path isolation and no broad storage permissions.')
           print('::notice title=Compact trip map::2 Android emulator tests passed: portrait and landscape recording hide planning controls, preserve guidance and End trip, leave map space, and restore the parked controls and destination.')

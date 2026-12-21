@@ -1,3 +1,21 @@
+# v0.35.0 — offline Garage VIN review/autofill
+
+- Garage → add/edit car → **Decode VIN · review before autofill**. Verified VT/VX
+  and domestic VY sedan/wagon tables suggest make/model, model year, factory
+  engine and Berlina/Calais where supported. Exact K-family trim stays unknown;
+  V8, supercharged or restraint codes do not prove S/SS/Executive badges.
+- Optional full build-plate MODEL checks the series/body/luxury family against
+  the VIN. Unverified pack suffixes do not resolve trim. Conflicts or unsupported
+  inputs offer no apply action. VB–VL/VN–VS/VU/VZ/VE/VF/ZB decoding is not added.
+- Review each field. Existing entries are unchecked by default. Apply changes
+  only the unsaved editor draft; Save car is still required. Cancel changes
+  nothing. No backend, storage format, reference-pack or automatic share changes.
+- Lookup is entirely offline. A later explicit Ring share/update may include
+  the ordinary Garage VIN/details, under the existing confirmation flow.
+- See [source scope, exclusions and phone checks](docs/VIN_DECODER.md). Existing
+  release gates remain; three additional emulator tests are required. No
+  uninstall, storage clearing, SQL migration or main-channel promotion.
+
 # v0.34.0 — choose the active source pack; visible download/install progress
 
 - The highlighted legacy installation block is replaced by an **Active pack**

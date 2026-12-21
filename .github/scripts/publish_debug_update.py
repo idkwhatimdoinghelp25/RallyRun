@@ -78,6 +78,28 @@ def main():
             'draft':True,'prerelease':True,'make_latest':'false',
             'body':f'''Debug channel only. Main and its releases are unchanged.
 
+## New in v0.35: offline Garage VIN review and selected-field autofill
+
+Garage → add/edit car → Decode VIN · review before autofill. Verified VT/VX
+and domestic VY sedan/wagon tables suggest make/model, model year and factory
+engine. Supported L/X luxury families can suggest Berlina/Calais. Exact K-family
+trim remains unknown: a V8, supercharged engine or restraint code does not prove
+Executive/S/SS/SV8 trim. No unverified universal build-plate suffix table is used.
+An optional full MODEL entry checks the series/body/luxury family; conflicting
+entries block suggestions. Other eras, utes, export/HSV variants and Monaro/V2
+remain unsupported. Paint/transmission/options are not guessed. VY check-digit
+calculation is not validated; this is a lookup, not identity authentication.
+
+Each suggested field is reviewed with its evidence. Existing fields start
+unchecked, so custom trim, engine swaps and other details survive by default.
+Apply changes only the editor draft; Save car is still required. Cancel changes
+nothing. Lookup is offline with no identifier upload. Ordinary Garage VIN and
+details may enter a later explicit Ring share/update under its existing preview.
+No automatic share, data migration, backend, pack-selection or main change.
+Three additional emulator tests are required alongside every previous gate.
+Real-phone review/cancel/save, large fonts and landscape still need testing.
+Install over RallyRun Next; do not uninstall or clear storage.
+
 ## New in v0.34: active pack selection and visible download progress
 
 Sh!tbox Shed now has an Active pack dropdown listing installed reference packs
