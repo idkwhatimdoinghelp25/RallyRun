@@ -17,6 +17,66 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class ShedDeviceTest {
+    @Test fun activePackSelectionPersistsAndNeverBorrowsAnotherInstalledCodeMap() {
+        val instrument=InstrumentationRegistry.getInstrumentation();val context=instrument.targetContext
+        val store=ShedStore(context);store.markPrompted()
+        val car=GarageCar("active-pack-"+UUID.randomUUID(),"Synthetic incomplete car",mapOf("make" to "Holden","model" to "VX"))
+        PersonalStore(context).add(car);store.selectCar(car.id)
+        for(model in listOf("VT","VX")) store.installModel(model,"pack-"+UUID.randomUUID())
+        val vt=ShedPackSelection.modelId("VT");val vx=ShedPackSelection.modelId("VX")
+        store.selectActivePack(vt)
+        ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val content=activity.findViewById<View>(android.R.id.content)
+                content.findViewWithTag<android.widget.EditText>("shed_codes").setText("P0101")
+                content.findViewWithTag<View>("shed_find_codes").performClick()
+                val result=activity.findViewById<View>(android.R.id.content)
+                assertTrue(result.findViewWithTag<android.widget.TextView>("pack_code_coverage").text.contains("Holden VT"))
+                assertTrue(result.findViewWithTag<android.widget.TextView>("pack_code_coverage").text.contains("No VX"))
+                @Suppress("DEPRECATION")
+                activity.onBackPressed()
+                val selector=activity.findViewById<View>(android.R.id.content).findViewWithTag<android.widget.Spinner>("active_pack_selector")
+                selector.setSelection(store.installedPacks().indexOfFirst { it.id==vx }+1)
+            }
+            instrument.waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertEquals(vx,store.activePackId())
+                val content=activity.findViewById<View>(android.R.id.content)
+                content.findViewWithTag<android.widget.EditText>("shed_codes").setText("P0101")
+                content.findViewWithTag<View>("shed_find_codes").performClick()
+                val result=activity.findViewById<View>(android.R.id.content)
+                assertTrue(result.findViewWithTag<android.widget.TextView>("active_source_heading").text.contains("Holden VX"))
+                assertNull(result.findViewWithTag<View>("pack_code_coverage"))
+                assertEquals(car,PersonalStore(context).read().cars.first { it.id==car.id })
+            }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                val selector=activity.findViewById<View>(android.R.id.content).findViewWithTag<android.widget.Spinner>("active_pack_selector")
+                assertEquals(store.installedPacks().indexOfFirst { it.id==vx }+1,selector.selectedItemPosition)
+                assertEquals(vx,store.activePackId())
+            }
+        }
+    }
+    @Test fun inlineProgressShowsBytesAndSeparateVerificationStage() {
+        val instrument=InstrumentationRegistry.getInstrumentation()
+        instrument.runOnMainSync {
+            val view=ShedPackProgressView(instrument.targetContext)
+            view.update(ShedPackProgress(ShedPackPhase.DOWNLOAD,25,100))
+            val bar=view.findViewWithTag<android.widget.ProgressBar>("pack_progress_bar")
+            assertFalse(bar.isIndeterminate);assertEquals(25,bar.progress)
+            assertTrue(view.findViewWithTag<android.widget.TextView>("pack_progress_status").text.contains("25%"))
+            view.update(ShedPackProgress(ShedPackPhase.ZIP_CHECK));assertTrue(bar.isIndeterminate)
+            view.update(ShedPackProgress(ShedPackPhase.INSTALL,2,4));assertFalse(bar.isIndeterminate);assertEquals(50,bar.progress)
+        }
+    }
+    @Test fun realVxLibraryMapsEightExactPreviewDocumentsAndDoesNotBorrowVtAppendix() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val preview=context.assets.open("shed/catalog.json").bufferedReader().use { JSONObject(it.readText()) }
+        val vx=context.assets.open("shed/model-vx.json").bufferedReader().use { JSONObject(it.readText()) }
+        val bridge=ShedDiagnosticSources(preview,vx)
+        for(id in listOf("safety","diagnosis","tables","service","carryover","wiring_vx2","trans_vx","trans_unit")) assertNotNull(bridge.modelDocument(id))
+        assertNull(bridge.modelDocument("trans_vt"))
+    }
     @Test fun manufacturerBrowserSeparatesModelsAndReturnsToManufacturers() {
         ActivityScenario.launch(ShedModelActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

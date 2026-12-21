@@ -1,3 +1,33 @@
+# v0.34.0 — choose the active source pack; visible download/install progress
+
+- The highlighted legacy installation block is replaced by an **Active pack**
+  dropdown containing installed packs, not Garage cars or server download offers.
+  Selection persists separately from Garage/private vehicle details. No stale or
+  missing selection silently chooses the first pack, VX, or a different brand.
+- Codes and source pages use only the selected pack's capabilities. Current full
+  VX can reuse eight exactly matching diagnostic-preview PDFs by SHA-256, byte
+  size and page count. The ninth legacy VT transmission reference is not in the
+  full VX library and is not borrowed from another installed pack. It requires
+  explicitly selecting the separately installed legacy preview.
+- VT/VY have reference chapters but no implemented code map. No VX definitions
+  are shown as their codes. Choosing a pack does not confirm applicability to a
+  Garage car: source browsing carries the vehicle/engine warnings, and Series II
+  wiring remains conditional. Incomplete details no longer force a download or
+  block explicitly selected reference-index browsing.
+- The selection resolver accepts any number of distinct installed identities;
+  there is no one-pack-per-brand rule. Actual installable content remains the
+  existing VT/VX/VY packs and legacy preview. Ford/Toyota are still Coming soon.
+  System-data checking is **not implemented**; no checker results are fabricated.
+- Inline progress shows access check, transferred MB/percent, ZIP checksum,
+  verified PDF count and activation as different stages. Import cancellation is
+  checked inside the extraction loop. Installed packs are labelled and repeat
+  downloads warn that they cannot change code coverage or vehicle applicability.
+- Existing stored packs, private notes, Garage data, archive pins and release
+  gates are preserved. No uninstall/reset, secret changes or automatic deletion.
+  Added unit/device tests cover selection persistence, many-pack selection,
+  cross-pack isolation, exact mapping, progress and cancellation. Passing CI does
+  not establish real-phone lifecycle or live-network behavior.
+
 # v0.33.0 — manufacturer-first Model packs
 
 - The entry is simply **Model packs** → manufacturer → model. Holden has the

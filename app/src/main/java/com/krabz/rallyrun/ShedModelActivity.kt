@@ -29,6 +29,8 @@ class ShedModelActivity: Activity() {
     private var showingPdf=false
     private var generation=0
     private var importing=false
+    private var operationProgress=ShedPackProgress(ShedPackPhase.ACCOUNT)
+    private var progressView:ShedPackProgressView?=null
     @Volatile private var downloadCancelled=false
     @Volatile private var downloadActive=false
     private var pendingModel:String?=null
@@ -48,6 +50,7 @@ class ShedModelActivity: Activity() {
     }
     private fun root(title:String,back:()->Unit):LinearLayout {
         generation++;pageView?.release();pageView=null
+        progressView=null
         return column().apply {
             background=look.backdrop()
             setOnApplyWindowInsetsListener { v,i -> v.setPadding(dp(16)+i.systemWindowInsetLeft,dp(8)+i.systemWindowInsetTop,dp(16)+i.systemWindowInsetRight,dp(8)+i.systemWindowInsetBottom);i }
@@ -56,6 +59,10 @@ class ShedModelActivity: Activity() {
                 addView(text(title,22f),LinearLayout.LayoutParams(0,-2,1f))
                 addView(button("Back") { if(downloadActive) downloadCancelled=true;back() },LinearLayout.LayoutParams(dp(80),-2))
             })
+            if(importing) {
+                val status=ShedPackProgressView(this@ShedModelActivity).apply { update(operationProgress) }
+                progressView=status;addView(status)
+            }
             if(downloadActive) addView(button("Cancel private download") {
                 downloadCancelled=true;message("Stopping download. Existing packs are unchanged; inactive staging files remain private.")
             })
@@ -64,6 +71,13 @@ class ShedModelActivity: Activity() {
     private fun display(root:LinearLayout,body:LinearLayout) {
         root.addView(ScrollView(this).apply { addView(body) },LinearLayout.LayoutParams(-1,0,1f))
         setContentView(root);root.requestApplyInsets()
+    }
+    private fun reportProgress(value:ShedPackProgress) {
+        runOnUiThread {
+            if(importing && !isFinishing && !isDestroyed && !downloadCancelled) {
+                operationProgress=value;progressView?.update(value)
+            }
+        }
     }
     private fun fields():Map<String,String> {
         val id=intent.getStringExtra("car_id") ?: return emptyMap()
@@ -77,7 +91,10 @@ class ShedModelActivity: Activity() {
             message("Finish and review your drive/walk before browsing manuals while parked.");finish();return
         }
         pendingModel=saved?.getString("pending_model")
-        safely { home() }
+        safely {
+            val initial=intent.getStringExtra("pack_model")
+            if(initial!=null) { manufacturer="holden";openModel(initial) } else home()
+        }
     }
     private fun home() {
         manufacturer=null;model=null;index=null;group=null;showingPdf=false;offset=0
@@ -142,11 +159,13 @@ class ShedModelActivity: Activity() {
         val body=column()
         body.addView(text(if(ShedModelRules.compatible(fields(),value)) "$value MODEL FAMILY ONLY. Exact variant applicability is unverified." else "OTHER MODEL — UNVERIFIED REFERENCE ONLY.",17f))
         body.addView(text(data.getString("notice")))
-        body.addView(button(if(importing) "Pack operation in progress…" else "$value · request private download") {
+        val installed=store.modelFolder(value)!=null
+        if(installed) body.addView(text("$value pack installed · chapters are available offline. You do not need to download it again for code lookup."))
+        body.addView(button(if(importing) "Pack operation in progress…" else if(installed) "$value · download again…" else "$value · request private download") {
             if(!importing) {
                 if(!RingClient(this).signedIn()) message("Sign in with your confirmed email under Profile → Ring setup and finish Ring setup first. Your sharing account is your pack access; local imports do not require sign-in.")
                 else AlertDialog.Builder(this).setTitle("Download $value reference pack?")
-                    .setMessage("Download about ${ShedDownloadRules.trusted(value).bytes/1_000_000} MB using your connection. Your confirmed sharing account and download limit are checked; no separate model approval, VIN, Garage details or diagnostics are required. The ZIP and every PDF must match this app's index before installation.\n\nKeep this screen open while parked. Leaving stops activation. A time-limited download link is used privately; installed offline copies cannot be recalled. Failed/interrupted staging files are retained privately and consume storage; no automatic deletion is performed.")
+                    .setMessage((if(installed) "This pack is already installed. Downloading it again will not change vehicle matching or add diagnostic coverage.\n\n" else "")+"Download about ${ShedDownloadRules.trusted(value).bytes/1_000_000} MB using your connection. Your confirmed sharing account and download limit are checked; no separate model approval, VIN, Garage details or diagnostics are required. The ZIP and every PDF must match this app's index before installation.\n\nKeep this screen open while parked. Leaving stops activation. A time-limited download link is used privately; installed offline copies cannot be recalled. Failed/interrupted staging files are retained privately and consume storage; no automatic deletion is performed.")
                     .setNegativeButton("Not now",null).setPositiveButton("Download") { _,_ -> safely { downloadModel(value) } }.show()
             }
         })
@@ -185,7 +204,9 @@ class ShedModelActivity: Activity() {
         super.onActivityResult(requestCode,resultCode,result)
         if(requestCode!=91 || resultCode!=RESULT_OK || importing) return
         val uri=result?.data ?: return;val target=pendingModel ?: return
-        importing=true;message("Verifying the $target model pack. Keep this screen open…")
+        importing=true;downloadCancelled=false
+        operationProgress=ShedPackProgress(ShedPackPhase.INSTALL,0,readIndex(target).getJSONArray("documents").length().toLong())
+        library()
         worker.execute {
             val outcome=runCatching {
                 val rows=readIndex(target).getJSONArray("documents")
@@ -193,7 +214,11 @@ class ShedModelActivity: Activity() {
                 packRoot.mkdirs()
                 require(packRoot.usableSpace>expected.sumOf { it.size }+20_000_000) { "Not enough phone storage for this model pack. Existing packs were kept." }
                 val stream=contentResolver.openInputStream(uri) ?: error("Could not open this ZIP.")
-                val directory=stream.use { ShedPackImport.install(it,packRoot,expected) }
+                val directory=stream.use { ShedPackImport.install(it,packRoot,expected,progress={done,total ->
+                    reportProgress(ShedPackProgress(ShedPackPhase.INSTALL,done.toLong(),total.toLong()))
+                }) }
+                check(!Thread.currentThread().isInterrupted) { "Installation stopped. Previous packs were kept." }
+                reportProgress(ShedPackProgress(ShedPackPhase.ACTIVATE))
                 store.installModel(target,directory.name)
             }
             runOnUiThread { importing=false;if(!isFinishing && !isDestroyed) {
@@ -206,16 +231,19 @@ class ShedModelActivity: Activity() {
         val trip=TripStore(this).read()
         check(trip.active==null && trip.pending==null && !WalkingService.running && WalkingStore(this).read()==null) { "Finish and review your drive/walk first." }
         importing=true;downloadActive=true;downloadCancelled=false
-        message("Downloading and verifying $value. Keep this screen open while parked…")
+        operationProgress=ShedPackProgress(ShedPackPhase.ACCOUNT)
         library()
         worker.execute {
             val outcome=runCatching {
                 val rows=readIndex(value).getJSONArray("documents")
                 val expected=(0 until rows.length()).map { rows.getJSONObject(it).let { d -> ShedPackDocument(d.getString("id"),d.getLong("size"),d.getString("sha256")) } }
-                val archive=ShedPackDownload(this).fetch(value,expected.sumOf { it.size }) { downloadCancelled }
+                val archive=ShedPackDownload(this).fetch(value,expected.sumOf { it.size },cancelled={ downloadCancelled },progress={ reportProgress(it) })
                 check(!downloadCancelled) { "Download stopped. Previous packs were kept." }
-                val directory=archive.inputStream().use { ShedPackImport.install(it,packRoot,expected) }
+                val directory=archive.inputStream().use { ShedPackImport.install(it,packRoot,expected,cancelled={ downloadCancelled },progress={done,total ->
+                    reportProgress(ShedPackProgress(ShedPackPhase.INSTALL,done.toLong(),total.toLong()))
+                }) }
                 check(!downloadCancelled && !Thread.currentThread().isInterrupted) { "Installation stopped. Previous packs were kept." }
+                reportProgress(ShedPackProgress(ShedPackPhase.ACTIVATE))
                 store.installModel(value,directory.name)
             }
             runOnUiThread {

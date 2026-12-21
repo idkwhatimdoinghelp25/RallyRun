@@ -26,6 +26,7 @@ class ShedActivity: Activity() {
     private val packRoot get()=File(noBackupFilesDir,"shed-packs")
     private val worker=Executors.newSingleThreadExecutor()
     private lateinit var catalog: JSONObject
+    private lateinit var diagnosticSources:ShedDiagnosticSources
     private var selected: String?=null
     private var input=""
     private var screen="home"
@@ -65,6 +66,7 @@ class ShedActivity: Activity() {
     }
     private fun car()=personal.read().cars.firstOrNull { it.id==selected }
     private fun details()=selected?.let { store.read(it) } ?: ShedDetails()
+    private fun activePack()=ShedPackSelection.resolve(store.activePackId(),store.installedPacks())
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         try {
@@ -73,6 +75,8 @@ class ShedActivity: Activity() {
                 message("Finish and review your drive/walk before using diagnostics while parked.");finish();return
             }
             catalog=assets.open("shed/catalog.json").bufferedReader().use { JSONObject(it.readText()) }
+            val vx=assets.open("shed/model-vx.json").bufferedReader().use { JSONObject(it.readText()) }
+            diagnosticSources=ShedDiagnosticSources(catalog,vx)
             selected=saved?.getString("car") ?: store.selectedCar();input=saved?.getString("codes").orEmpty()
             home()
         } catch(e: Exception) {
@@ -102,10 +106,12 @@ class ShedActivity: Activity() {
             }
         }
         val c=car()!!;val d=details();val fields=ShedRules.effective(c,d);val match=ShedRules.match(fields)
-        body.addView(text(c.title,24f));body.addView(text(when(match) {
-            "candidate" -> "Compatible source family suggested: Holden VX naturally aspirated V6. Partial powertrain coverage only—not proof of exact build/calibration."
-            "unsupported" -> "No matching vehicle pack available yet. The current pack must not be treated as applicable to this car."
-            else -> "More details needed before suggesting a pack. You can skip setup and select references manually."
+        val active=activePack()
+        body.addView(text(c.title,24f));body.addView(text(when {
+            active==null -> "Choose your active source pack below. Garage details do not choose or switch it."
+            ShedPackSelection.hasCodeMap(active) && match=="candidate" -> "Selected pack has a candidate VX naturally aspirated V6 source-family match. Exact build/calibration remains unverified."
+            ShedPackSelection.hasCodeMap(active) -> "Selected VX code map is an UNVERIFIED REFERENCE for this Garage car. Review the actual vehicle/engine before using any procedure."
+            else -> "Selected source: ${active.title}. This pack has reference chapters; indexed code lookup and system-data checking are not implemented for it."
         },14f,true))
         if(!d.confirmed) body.addView(text("Vehicle applicability UNCONFIRMED. Scanner menu selection is not confirmation.",14f))
         val missing=ShedRules.missing(c,d)
@@ -113,13 +119,34 @@ class ShedActivity: Activity() {
         body.addView(button("Private diagnostic details · add / review") { editDetails() })
         body.addView(text("These supplements, optional VIN, codes and observations stay on this phone. They are not copied into Garage sharing, Friends, cloud records or publication previews. Existing shares are unchanged. Don't paste private identifiers into shared stories/mods.",12f,true))
         body.addView(button("Model packs") { modelPacks() })
-        val installed=store.installedFolder()!=null
-        if(installed && d.pack.isEmpty() && match=="candidate") store.write(c.id,d.copy(pack=ShedRules.PACK))
-        body.addView(text(if(installed) "Offline manual pack installed · 61 factory-heading code sections; 7 have reviewed service links." else "No offline manual pack installed.",16f))
-        body.addView(button(if(installed) "Manual packs · select / import" else "Choose / import your manual pack") { packs() })
+        body.addView(text("Active pack",17f))
+        val installed=store.installedPacks()
+        val packSpinner=Spinner(this).apply {
+            tag="active_pack_selector"
+            adapter=object:ArrayAdapter<String>(this@ShedActivity,android.R.layout.simple_spinner_dropdown_item,
+                listOf("Select an installed pack…")+installed.map { it.title }) {
+                override fun isEnabled(position:Int)=position>0
+            }
+            setSelection(installed.indexOfFirst { it.id==active?.id }.let { if(it<0) 0 else it+1 })
+        }
+        body.addView(packSpinner)
+        packSpinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent:AdapterView<*>?) {}
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) {
+                if(position>0 && installed[position-1].id!=store.activePackId()) safely {
+                    store.selectActivePack(installed[position-1].id);home()
+                }
+            }
+        }
+        body.addView(text(when {
+            installed.isEmpty() -> "No packs installed. Download/import one under Model packs; existing imports are preserved."
+            active==null -> "${installed.size} installed pack(s). Choose one; no other pack is substituted automatically."
+            else -> "Using ${active.title}. Code sources come only from this selection. System-data checking is not implemented yet; no values or coverage are borrowed from other installed packs."
+        },14f,true).apply { tag="active_pack_status" })
+        body.addView(button("Manage installed packs / import") { packs() })
         body.addView(text("Codes or pasted report text",16f))
         val entry=EditText(this).apply {
-            setText(input);hint="P0101, P0405…";setTextColor(look.text);setHintTextColor(look.muted)
+            tag="shed_codes";setText(input);hint="P0101, P0405…";setTextColor(look.text);setHintTextColor(look.muted)
             minLines=3;gravity=Gravity.TOP;inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             filters=arrayOf(InputFilter.LengthFilter(100000))
             addTextChangedListener(object: android.text.TextWatcher {
@@ -129,7 +156,7 @@ class ShedActivity: Activity() {
             })
         }
         body.addView(entry,LinearLayout.LayoutParams(-1,-2))
-        body.addView(button("Find factory diagnosis & diagrams") { results() })
+        body.addView(button("Find factory diagnosis & diagrams") { results() }.apply { tag="shed_find_codes" })
         body.addView(button("Import text report (.txt, .log, .csv)") { choose(82) })
         body.addView(text("This Android preview extracts code tokens from text only. PDF report text extraction, CTV decoding, live-reading assessment and automatic Yes/No branching are not implemented. The original factory PDF pages DO open below.",12f,true))
         body.addView(button("No code? Browse functional checks & sources") { sources() })
@@ -148,7 +175,7 @@ class ShedActivity: Activity() {
         val entries=linkedMapOf<String,EditText>()
         for((key,label) in ShedRules.labels) {
             body.addView(text(label,13f,true))
-            if(key=="series") body.addView(text("For this pack use VX Series I or VX Series II; don't infer series from the scanner menu.",12f,true))
+            if(key=="series") body.addView(text("Enter the actual vehicle series; don't infer it from the scanner menu or change it to match a pack.",12f,true))
             if(key=="engine") body.addView(text("Examples: 3.8 V6 naturally aspirated / Ecotec L36. Supercharged V6 and V8 need different references.",12f,true))
             val entry=EditText(this).apply {
                 setText(effective[key].orEmpty());hint="Optional";setTextColor(look.text);setHintTextColor(look.muted)
@@ -175,17 +202,19 @@ class ShedActivity: Activity() {
         body.addView(text("Partial V6 powertrain pack, not the full Holden library. Series II wiring is conditional. No ABS/BCM coverage is claimed. Later bulletins, calibration and cross-referenced chapters may be missing.",14f,true))
         body.addView(text("Import the original ~9 MB diagnostic-preview ZIP here. Full model libraries are under Model packs → manufacturer → model, with optional account-based downloads. No GitHub token or Forge credentials are stored in the app. Workshop PDFs are not in the public repository/APK.",14f,true))
         body.addView(button(if(importing) "Import in progress…" else "Choose offline manual-pack ZIP") { if(!importing) choose(81) })
-        if(store.installedFolder()!=null) body.addView(button("Use installed pack for this car…") {
+        if(store.installedFolder()!=null) body.addView(button("Select legacy VX preview as active pack…") {
             val c=car() ?: return@button;val d=details();val matched=ShedRules.match(ShedRules.effective(c,d))=="candidate"
             AlertDialog.Builder(this).setTitle(if(matched) "Use candidate pack?" else "Reference-only selection")
                 .setMessage(if(matched) "This is a source-family match, not verified exact applicability. Check build/calibration and every procedure's prerequisites." else "This pack does not match confirmed vehicle details. You may browse it only as an explicitly UNVERIFIED reference; it is not a procedure recommendation for your car.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Use as reference") { _,_ -> safely { store.write(c.id,d.copy(pack=ShedRules.PACK));home() } }.show()
+                .setNegativeButton("Cancel",null).setPositiveButton("Use as reference") { _,_ -> safely { store.selectActivePack(ShedRules.PACK);home() } }.show()
         })
         body.addView(text("The importer accepts only the nine exact indexed PDFs, checks their size and SHA-256, and never executes PDF links or launches. No arbitrary ZIP paths are extracted.",12f,true))
         display(root,body)
     }
-    private fun modelPacks() {
-        startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected))
+    private fun modelPacks(model:String?=null) {
+        startActivityForResult(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected).apply {
+            if(model!=null) putExtra("pack_model",model)
+        },83)
     }
     private fun choose(code: Int) {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -195,6 +224,7 @@ class ShedActivity: Activity() {
     }
     override fun onActivityResult(requestCode: Int,resultCode: Int,data: Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==83) { safely { home() };return }
         val uri=data?.data ?: return
         if(resultCode!=RESULT_OK || requestCode !in listOf(81,82)) return
         if(requestCode==81) {
@@ -225,24 +255,35 @@ class ShedActivity: Activity() {
         }
     }
     private fun selectedPack(): Boolean {
-        if(store.installedFolder()==null || details().pack!=ShedRules.PACK) { message("Choose/import a manual pack for this car first.");packs();return false }
+        if(activePack()==null) { message("Choose an installed Active pack first. Nothing was downloaded or replaced.");home();return false }
         return true
+    }
+    private fun sourceAvailable(doc:String):Boolean {
+        val active=activePack() ?: return false
+        if(!ShedPackSelection.hasCodeMap(active)) return false
+        return active.legacy || (ShedPackSelection.canUseVxLibrary(active) && diagnosticSources.modelDocument(doc)!=null)
+    }
+    private fun sourceFile(doc:String):File {
+        val active=activePack() ?: error("Choose an installed Active pack first.")
+        return diagnosticSources.resolve(packRoot,active,doc)
     }
     private fun warning(body: LinearLayout) {
         val c=car() ?: return;val d=details()
+        body.addView(text("Active source: "+(activePack()?.title ?: "None"),14f).apply { tag="active_source_heading" })
         body.addView(text(if(d.confirmed && ShedRules.match(ShedRules.effective(c,d))=="candidate") "Candidate source family for ${c.title}. Exact calibration/bulletins remain unverified; read all precautions and conditions." else "UNVERIFIED REFERENCE ONLY. Vehicle/source applicability has not been confirmed. Do not treat these pages as tailored instructions for this car.",14f))
     }
     private fun results() {
-        val selectedCar=car() ?: return
-        if(ShedRules.match(ShedRules.effective(selectedCar,details()))!="candidate") {
-            AlertDialog.Builder(this).setTitle("VX V6 diagnostic map only")
-                .setMessage("These code-to-page links are only indexed for the VX naturally aspirated V6 source family. VT, VY, VS and other engines are not substituted. Browse your separate model pack as a reference; model-specific code maps are coming soon.")
-                .setNegativeButton("Back",null).setPositiveButton("Model packs") { _,_ -> safely { modelPacks() } }.show()
-            return
-        }
         if(!selectedPack()) return
+        val active=activePack() ?: return
         screen="results";val root=root("Code lookup") { home() };val body=column();warning(body)
-        val codes=ShedRules.codes(input);val procedures=catalog.getJSONObject("procedures")
+        val codes=ShedRules.codes(input)
+        if(!ShedPackSelection.hasCodeMap(active)) {
+            body.addView(text("Code lookup is not implemented for ${active.title}. No VX or other installed pack's definitions are used.",17f).apply { tag="pack_code_coverage" })
+            if(codes.isNotEmpty()) body.addView(text("Entered codes: "+codes.joinToString(", ")+". Their meaning/applicability has not been established by this pack."))
+            body.addView(button("Browse selected pack chapters") { sources() });display(root,body);return
+        }
+        body.addView(text("VX naturally aspirated V6 source index only · 61 indexed codes, 7 with reviewed service links. Other engines and systems are not covered. Source browsing is not a diagnosis for your Garage car.",13f,true))
+        val procedures=catalog.getJSONObject("procedures")
         if(codes.isEmpty()) body.addView(text("No supported code tokens found. This is not a clean bill of health; use functional checks for symptoms without codes."))
         for(code in codes) {
             body.addView(text(code,24f))
@@ -255,6 +296,7 @@ class ShedActivity: Activity() {
         body.addView(button("Browse factory source chapters") { sources() });display(root,body)
     }
     private fun procedure(code: String) {
+        if(!ShedPackSelection.hasCodeMap(activePack())) { results();return }
         lastCode=code;screen="procedure";val root=root(code+" · factory sources") { results() };val body=column();warning(body)
         val p=catalog.getJSONObject("procedures").getJSONObject(code);body.addView(text(p.getString("title"),20f))
         body.addView(text("Follow the factory OBD starting sequence, conditions and test branches. This app does not select the next Yes/No branch or tell you to replace a part.",14f,true))
@@ -263,7 +305,8 @@ class ShedActivity: Activity() {
             val group=groups.getJSONObject(i);val doc=group.getString("doc")
             if(doc=="wiring_vx2" && !(fields["series"].orEmpty().equals("VX Series II",true) && d.confirmed && ShedRules.match(fields)=="candidate")) continue
             val pages=group.getJSONArray("pages");val list=(0 until pages.length()).map { pages.getInt(it) }
-            body.addView(button(group.getString("title")+" · "+list.joinToString(", ")) { viewer(doc,list,0,group.optString("note")) })
+            body.addView(button(group.getString("title")+" · "+list.joinToString(", ")) { viewer(doc,list,0,group.optString("note")) }.apply { isEnabled=sourceAvailable(doc) })
+            if(!sourceAvailable(doc)) body.addView(text("This cross-referenced PDF is not in the selected pack. Re-downloading VX will not add it. The original legacy preview contains it; select that pack explicitly if installed. Nothing is borrowed from another pack.",12f,true))
             if(group.optString("note").isNotBlank()) body.addView(text(group.getString("note"),12f,true))
         }
         body.addView(text("Private observations · $code",17f))
@@ -274,13 +317,16 @@ class ShedActivity: Activity() {
     }
     private fun sources() {
         if(!selectedPack()) return
+        val active=activePack() ?: return
+        if(!active.legacy) { modelPacks(active.model);return }
         lastCode=""
         screen="sources";val root=root("Factory library") { home() };val body=column();warning(body)
         body.addView(button("No-code diagnosis & conditioned scan references") { viewer("diagnosis",listOf(24,25,26,27,28),0,"Typical scan values are not hard healthy thresholds. Operating conditions and vehicle applicability matter.") })
         val docs=catalog.getJSONObject("documents")
         for(id in docs.keys()) {
             val d=docs.getJSONObject(id)
-            body.addView(button(d.getString("title")) { viewer(id,listOf(1),0,if(id=="wiring_vx2") "SERIES II ONLY. Browsing a source is not confirmation it applies to this car." else catalog.getString("notice")) })
+            body.addView(button(d.getString("title")) { viewer(id,listOf(1),0,if(id=="wiring_vx2") "SERIES II ONLY. Browsing a source is not confirmation it applies to this car." else catalog.getString("notice")) }.apply { isEnabled=sourceAvailable(id) })
+            if(!sourceAvailable(id)) body.addView(text("Not included in the selected pack. Select the legacy preview explicitly if installed; no other pack is used automatically.",12f,true))
         }
         display(root,body)
     }
@@ -307,7 +353,7 @@ class ShedActivity: Activity() {
         root.addView(nav);setContentView(root);root.requestApplyInsets();val token=generation
         worker.execute {
             val rendered=runCatching {
-                val file=ShedPackImport.resolve(packRoot,store.installedFolder(),doc)
+                val file=sourceFile(doc)
                 ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use { fd -> PdfRenderer(fd).use { pdf ->
                     require(pages[index] in 1..pdf.pageCount)
                     pdf.openPage(pages[index]-1).use { page ->

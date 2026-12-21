@@ -78,7 +78,35 @@ def main():
             'draft':True,'prerelease':True,'make_latest':'false',
             'body':f'''Debug channel only. Main and its releases are unchanged.
 
-## New in v0.33: manufacturer-first Model packs
+## New in v0.34: active pack selection and visible download progress
+
+Sh!tbox Shed now has an Active pack dropdown listing installed reference packs
+and the legacy diagnostic preview separately. The explicit selection persists
+across restarts; the Garage car does not pick it. A missing/stale selection never
+falls back to VX or another installed pack. Selected VT/VY libraries do not
+inherit VX code meanings. The full VX library can reuse eight byte-identical
+PDFs from the existing NA V6 code index without another download or preview import.
+The legacy VT transmission cross-reference is not present in the full VX pack:
+it stays unavailable there, even if another installed pack contains it. Select
+the legacy preview explicitly if installed to access its own sources.
+
+Vehicle details remain separate applicability warnings, not pack selection.
+Incomplete details no longer block explicitly selected source-index browsing;
+this does not turn reference pages into vehicle-specific advice or confirm an engine.
+Only the existing partial VX NA V6 code map is implemented. Other code maps,
+system-data checking, live-value assessment and automatic diagnosis are not added.
+The selector has no per-manufacturer selection cap; currently installable packs
+are still the three verified Holden libraries plus the existing legacy preview.
+Ford/Toyota packs are not supplied by this update.
+
+Downloads show access checking, transferred MB/percentage, ZIP checksum checking,
+per-PDF verification/install progress and activation separately. Cancellation is
+checked during extraction too; unfinished work cannot activate a partial pack.
+No manuals, tokens, backend credentials or account details enter the public APK/repo.
+No storage clearing, uninstall, data reset or automatic file deletion is required.
+All previous release gates and test deadlines remain in place.
+
+## Manufacturer-first Model packs (v0.33)
 
 The pack entry is now simply Model packs. Browse manufacturer first, then
 model: Holden → VT / VX / VY / VS. Ford and Toyota are explicitly Coming soon;
