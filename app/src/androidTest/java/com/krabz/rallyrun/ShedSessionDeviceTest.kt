@@ -124,8 +124,17 @@ class ShedSessionDeviceTest {
             }
             instrumentation.waitForIdleSync()
             try {
-                val window=instrumentation.uiAutomation.rootInActiveWindow
-                assertNotNull(window);assertTrue(window.findAccessibilityNodeInfosByText("Decode VIN · offline").isNotEmpty())
+                var found=false
+                repeat(20) {
+                    val window=instrumentation.uiAutomation.rootInActiveWindow
+                    if(window?.findAccessibilityNodeInfosByText("Decode VIN · offline")?.isNotEmpty()==true) {
+                        found=true
+                        return@repeat
+                    }
+                    instrumentation.waitForIdleSync()
+                    Thread.sleep(100)
+                }
+                assertTrue("VIN decoder window did not open",found)
                 assertEquals(before,PersonalStore(context).read())
             } finally { scenario.onActivity { profile?.dismiss() } }
         }
