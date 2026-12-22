@@ -1,5 +1,4 @@
 """Offline source-index integrity checks; no model calls, PDFs or network required."""
-import gzip
 import hashlib
 import json
 import pathlib
@@ -9,8 +8,7 @@ ASSETS=pathlib.Path(__file__).resolve().parents[1]/'app/src/main/assets/shed'
 
 def load(model):
     catalog=json.loads((ASSETS/f'model-{model.lower()}.json').read_text())
-    with gzip.open(ASSETS/f'search-{model.lower()}.json.gz','rt',encoding='utf8') as stream:
-        data=json.load(stream)
+    data=json.loads((ASSETS/f'search-{model.lower()}.json').read_text())
     return catalog,data
 
 def positions(data,word):

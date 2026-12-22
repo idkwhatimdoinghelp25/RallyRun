@@ -90,9 +90,7 @@ object ShedManualSearchAssets {
         ShedModelRules.requireAvailable(model)
         val suffix=model.lowercase(Locale.ROOT)
         val catalog=context.assets.open("shed/model-$suffix.json").bufferedReader().use { JSONObject(it.readText()) }
-        val data=context.assets.open("shed/search-$suffix.json.gz").use { stream ->
-            java.util.zip.GZIPInputStream(stream).bufferedReader().use { JSONObject(it.readText()) }
-        }
+        val data=context.assets.open("shed/search-$suffix.json").bufferedReader().use { JSONObject(it.readText()) }
         return ShedManualSearch(catalog,data)
     }
 }

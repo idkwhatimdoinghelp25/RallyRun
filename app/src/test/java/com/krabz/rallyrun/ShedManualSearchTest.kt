@@ -4,14 +4,11 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
-import java.util.zip.GZIPInputStream
 
 class ShedManualSearchTest {
     private fun assetFolder()=File("src/main/assets/shed").takeIf { it.isDirectory } ?: File("app/src/main/assets/shed")
     private fun catalog(model:String="VX")=JSONObject(File(assetFolder(),"model-${model.lowercase()}.json").readText())
-    private fun data(model:String="VX")=File(assetFolder(),"search-${model.lowercase()}.json.gz").inputStream().use { stream ->
-        GZIPInputStream(stream).bufferedReader().use { JSONObject(it.readText()) }
-    }
+    private fun data(model:String="VX")=JSONObject(File(assetFolder(),"search-${model.lowercase()}.json").readText())
     private fun rejected(action:()->Unit) { try { action();fail("Must fail closed") } catch(expected:IllegalArgumentException) {} }
     @Test fun sparkPlugGapFindsOriginalSpecificationPageRatherThanGeneratingAnAnswer() {
         val index=ShedManualSearch(catalog(),data())

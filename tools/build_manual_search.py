@@ -43,9 +43,9 @@ def build(model,cache):
             'documents_sha256':hashlib.sha256(identity.encode()).hexdigest(),
             'documents_scanned':len(catalog['documents']),'pages_scanned':len(pages),'text_pages':text_pages,
             'pages':pages,'terms':encoded}
-    raw=(json.dumps(output,separators=(',',':'))+'\n').encode()
-    destination=ASSETS/f'search-{model.lower()}.json.gz'
-    destination.write_bytes(gzip.compress(raw,mtime=0))
+    raw=json.dumps(output,separators=(',',':'))+'\n'
+    destination=ASSETS/f'search-{model.lower()}.json'
+    destination.write_text(raw,encoding='utf8')
     print(model,'documents',len(catalog['documents']),'pages',len(pages),'terms',len(encoded),'bytes',destination.stat().st_size,flush=True)
 
 if __name__=='__main__':
