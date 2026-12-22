@@ -124,8 +124,14 @@ class ShedModelActivity: Activity() {
                         }
                         require(requested==intent.getStringExtra("source_document"))
                         val kind=intent.getStringExtra("source_kind")
-                        require(kind==null || kind=="manual_entry" || kind=="bookmark")
-                        if(kind=="bookmark") {
+                        require(kind==null || kind=="manual_entry" || kind=="bookmark" || kind=="manual_search")
+                        if(kind=="manual_search") {
+                            requireNotNull(intent.getStringExtra("car_id"))
+                            val engine=requireNotNull(intent.getStringExtra("source_engine"))
+                            val system=requireNotNull(intent.getStringExtra("source_system"))
+                            val query=requireNotNull(intent.getStringExtra("source_query"))
+                            ShedManualSearchAssets.load(this,initial).requirePage(active,query,engine,system,requested,intent.getIntExtra("source_page",0))
+                        } else if(kind=="bookmark") {
                             val carId=requireNotNull(intent.getStringExtra("car_id"))
                             val session=ShedSessionStore(this).get(carId,requireNotNull(intent.getStringExtra("diagnostic_session"))) ?: error("Saved session is unavailable; no substitute source was opened.")
                             val mark=session.bookmarks.singleOrNull { it.id==intent.getStringExtra("bookmark_id") } ?: error("Saved bookmark is unavailable.")

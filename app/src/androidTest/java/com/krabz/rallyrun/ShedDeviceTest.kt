@@ -14,9 +14,65 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
+import java.util.zip.GZIPInputStream
 
 @RunWith(AndroidJUnit4::class)
 class ShedDeviceTest {
+    @Test fun manualSearchIsScopedRevalidatesLinksAndSurvivesRecreation() {
+        val instrument=InstrumentationRegistry.getInstrumentation();val context=instrument.targetContext
+        val store=ShedStore(context);store.markPrompted()
+        val car=GarageCar("manual-search-"+UUID.randomUUID(),"Synthetic manual-search car",mapOf("make" to "Holden","model" to "VX"))
+        PersonalStore(context).add(car);store.selectCar(car.id)
+        store.installModel("VX","manual-search-"+UUID.randomUUID())
+        store.selectEngine(car.id,"VX",ShedEngineScope.NA)
+        store.selectActivePack(ShedPackSelection.modelId("VX"))
+        ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val content=activity.findViewById<View>(android.R.id.content)
+                val input=content.findViewWithTag<android.widget.EditText>("manual_search_input")
+                input.setText("spark plug gap")
+                content.findViewWithTag<View>("manual_search_go").performClick()
+            }
+            instrument.waitForIdleSync()
+            repeat(50) {
+                var ready=false
+                scenario.onActivity { activity ->
+                    val content=activity.findViewById<View>(android.R.id.content)
+                    val count=content.findViewWithTag<android.widget.TextView>("manual_search_count")
+                    ready=count?.text?.contains("candidate PDF pages")==true
+                }
+                if(ready) return@repeat
+                Thread.sleep(100)
+            }
+            scenario.onActivity { activity ->
+                val content=activity.findViewById<View>(android.R.id.content)
+                val count=content.findViewWithTag<android.widget.TextView>("manual_search_count")
+                assertNotNull(count)
+                assertFalse(count.text.contains("0 candidate PDF pages"))
+                assertNotNull(content.findViewWithTag<View>("manual_search_notice"))
+            }
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                val content=activity.findViewById<View>(android.R.id.content)
+                assertEquals("spark plug gap",content.findViewWithTag<android.widget.EditText>("manual_search_input").text.toString())
+                assertEquals(ShedPackSelection.modelId("VX"),store.activePackId())
+            }
+        }
+    }
+    @Test fun manualSearchRejectsUnknownEngineQueryAndStaleSelection() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val catalog=context.assets.open("shed/model-vx.json").bufferedReader().use { JSONObject(it.readText()) }
+        val data=context.assets.open("shed/search-vx.json.gz").use { GZIPInputStream(it).bufferedReader().use { JSONObject(it.readText()) } }
+        val index=ShedManualSearch(catalog,data)
+        assertTrue(index.search("spark plug gap","guess",ShedSystemScope.ALL).isEmpty())
+        assertTrue(index.search("zzqnevermentionedcomponent",ShedEngineScope.NA,ShedSystemScope.ALL).isEmpty())
+        val hit=index.search("spark plug gap",ShedEngineScope.NA,ShedSystemScope.ALL).first()
+        val pack=ShedInstalledPack(id=ShedPackSelection.modelId("VX"),title="Holden VX",model="VX",folder="folder")
+        try {
+            index.requirePage(pack,"spark plug gap",ShedEngineScope.NA,ShedSystemScope.BRAKES,hit.document,hit.page)
+            fail("Stale system selection must fail closed")
+        } catch (_:IllegalArgumentException) {}
+    }
     @Test fun activePackSelectionPersistsAndNeverBorrowsAnotherInstalledCodeMap() {
         val instrument=InstrumentationRegistry.getInstrumentation();val context=instrument.targetContext
         val store=ShedStore(context);store.markPrompted()

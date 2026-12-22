@@ -20,7 +20,7 @@ object ShedSystemScope {
             listOf("SUPPLEMENTAL RESTRAINT","AIR BAG","AIRBAG","SEAT BELT").any { text.contains(it) } || Regex("\\b(?:SRS|SIR)\\b").containsMatchIn(text) -> RESTRAINTS
             listOf("POWERTRAIN","ENGINE","TRANSMISSION","CLUTCH","PCM ","PIM ","FUEL","EXHAUST").any { text.contains(it) } || Regex("\\b6[A-F][0-9A-Z-]*\\b").containsMatchIn(text) -> POWERTRAIN
             listOf("BODY","BCM","INSTRUMENT","WIPER","HORN","LIGHTING","BATTERY","FUSES","WIRING HARNESSES",
-                "HEATING","AIR CONDITION","HVAC","CLIMATE","TELEMATICS","ENTERTAINMENT","DOOR","SEAT","GLASS","ROOF").any { text.contains(it) } -> BODY
+                "HEATING","AIR CONDITION","HVAC","CLIMATE","TELEMATICS","ENTERTAINMENT","AUDIO SYSTEM","DOOR","SEAT","GLASS","ROOF").any { text.contains(it) } -> BODY
             else -> null
         }
     }
