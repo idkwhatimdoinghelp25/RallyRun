@@ -14,7 +14,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
-import java.util.zip.GZIPInputStream
 
 @RunWith(AndroidJUnit4::class)
 class ShedDeviceTest {
@@ -23,7 +22,7 @@ class ShedDeviceTest {
         val store=ShedStore(context);store.markPrompted()
         val car=GarageCar("manual-search-"+UUID.randomUUID(),"Synthetic manual-search car",mapOf("make" to "Holden","model" to "VX"))
         PersonalStore(context).add(car);store.selectCar(car.id)
-        store.installModel("VX","manual-search-"+UUID.randomUUID())
+        store.installModel("VX","pack-"+UUID.randomUUID())
         store.selectEngine(car.id,"VX",ShedEngineScope.NA)
         store.selectActivePack(ShedPackSelection.modelId("VX"))
         ActivityScenario.launch(ShedActivity::class.java).use { scenario ->
@@ -61,9 +60,7 @@ class ShedDeviceTest {
     }
     @Test fun manualSearchRejectsUnknownEngineQueryAndStaleSelection() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val catalog=context.assets.open("shed/model-vx.json").bufferedReader().use { JSONObject(it.readText()) }
-        val data=context.assets.open("shed/search-vx.json.gz").use { GZIPInputStream(it).bufferedReader().use { JSONObject(it.readText()) } }
-        val index=ShedManualSearch(catalog,data)
+        val index=ShedManualSearchAssets.load(context,"VX")
         assertTrue(index.search("spark plug gap","guess",ShedSystemScope.ALL).isEmpty())
         assertTrue(index.search("zzqnevermentionedcomponent",ShedEngineScope.NA,ShedSystemScope.ALL).isEmpty())
         val hit=index.search("spark plug gap",ShedEngineScope.NA,ShedSystemScope.ALL).first()
