@@ -5,6 +5,9 @@ plugins {
 android {
     namespace = "com.krabz.rallyrun"
     compileSdk = 35
+    androidResources {
+        noCompress += "gz"
+    }
     defaultConfig {
         // One-time signing transition: keep existing Preview installs and their data intact.
         applicationId = "com.krabz.rallyrun.next"
