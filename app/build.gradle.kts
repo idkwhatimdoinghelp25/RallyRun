@@ -5,6 +5,11 @@ plugins {
 android {
     namespace = "com.krabz.rallyrun"
     compileSdk = 35
+    sourceSets {
+        getByName("main") {
+            assets.srcDir("src/main/assets")
+        }
+    }
     androidResources {
         noCompress += "gz"
     }
