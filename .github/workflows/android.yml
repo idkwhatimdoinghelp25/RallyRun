@@ -35,6 +35,11 @@ jobs:
           echo "RALLYRUN_KEYSTORE=$RUNNER_TEMP/rallyrun-signing/debug.keystore" >> "$GITHUB_ENV"
       - name: Build and run unit tests
         run: gradle clean :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin --no-daemon --console=plain
+      - name: Verify packaged manual search indexes
+        run: |
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -F 'assets/shed/search-vt.json.gz'
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -F 'assets/shed/search-vx.json.gz'
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -F 'assets/shed/search-vy.json.gz'
       - name: Check walking service contracts
         run: python3 .github/scripts/check_walking.py
       - name: Check video privacy contracts
