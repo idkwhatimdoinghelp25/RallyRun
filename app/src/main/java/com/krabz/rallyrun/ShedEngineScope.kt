@@ -77,7 +77,7 @@ class ShedEngineScope(catalog:JSONObject) {
                 "LUBRICATION AND SERVICE","BODY", "DOOR", "SEAT", "GLASS", "ROOF", "BUMPER",
                 "HEATING", "AIR CONDITIONING", "HVAC", "CLIMATE CONTROL", "SUSPENSION",
                 "FINAL DRIVE", "PROPELLER SHAFT", "BRAK", "STEERING", "WHEELS AND TYRES",
-                "BATTERY", "LIGHTING", "INSTRUMENT", "WIPER", "HORN", "BODY CONTROL MODULE",
+                "BATTERY", "LIGHTING", "AUDIO SYSTEM", "INSTRUMENT", "WIPER", "HORN", "BODY CONTROL MODULE",
                 "SUPPLEMENTAL RESTRAINT", "FUSES", "WIRING HARNESSES", "TELEMATICS", "ENTERTAINMENT")
             return if(shared.any { text.contains(it) }) choices(model).map { it.id }.toSet() else emptySet()
         }

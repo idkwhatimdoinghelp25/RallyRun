@@ -34,7 +34,12 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/rallyrun-signing/debug.keystore"
           echo "RALLYRUN_KEYSTORE=$RUNNER_TEMP/rallyrun-signing/debug.keystore" >> "$GITHUB_ENV"
       - name: Build and run unit tests
-        run: gradle :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin --no-daemon --console=plain
+        run: gradle clean :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin --no-daemon --console=plain
+      - name: Verify packaged manual search indexes
+        run: |
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -F 'assets/shed/search-vt.json'
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -F 'assets/shed/search-vx.json'
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -F 'assets/shed/search-vy.json'
       - name: Check walking service contracts
         run: python3 .github/scripts/check_walking.py
       - name: Check video privacy contracts
@@ -97,7 +102,7 @@ jobs:
           codes=[c for c in cases if c.get('classname','').endswith('ShedCodeDeviceTest')]
           engines=[c for c in cases if c.get('classname','').endswith('ShedEngineDeviceTest')]
           sessions=[c for c in cases if c.get('classname','').endswith('ShedSessionDeviceTest')]
-          assert tests == 46 and failed == 0 and len(video)==6 and len(layout)==6 and len(friends)==2 and len(tripmap)==2 and len(installers)==2 and len(shed)==7 and len(vin)==3 and len(codes)==7 and len(engines)==5 and len(sessions)==6, (tests,failed,len(video),len(layout),len(friends),len(tripmap),len(installers),len(shed),len(vin),len(codes),len(engines),len(sessions))
+          assert tests == 48 and failed == 0 and len(video)==6 and len(layout)==6 and len(friends)==2 and len(tripmap)==2 and len(installers)==2 and len(shed)==9 and len(vin)==3 and len(codes)==7 and len(engines)==5 and len(sessions)==6, (tests,failed,len(video),len(layout),len(friends),len(tripmap),len(installers),len(shed),len(vin),len(codes),len(engines),len(sessions))
           print('::notice title=Private diagnostic workflow::6 additional emulator tests passed for session save/reopen, system filtering, per-car privacy, unreadable-data preservation, exact bookmark identity and direct Garage VIN access. Full manual applicability audit remains incomplete.')
           print('::notice title=Engine-scoped references::5 additional emulator tests passed: engine selection/persistence without download, per-car/model privacy and preservation, fail-closed unset engine, N/A versus supercharged versus V8 lookup separation with collapsed secondary details, and stale-engine reader-link rejection.')
           print('::notice title=Manual-only code lookup::7 Android emulator tests passed: no outside fallback in all three packs, paginated mentions/back navigation, source-specific numeric DTCs, stale-selection isolation, validated/recreated occurrence links, actual P0012 and first/last register/table navigation, and validated/recreated manual-entry links. Manual audit remains incomplete; factory PDFs stay outside the APK.')

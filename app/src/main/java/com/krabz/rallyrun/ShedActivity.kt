@@ -31,6 +31,8 @@ class ShedActivity: Activity() {
     private val codeIndexes=mutableMapOf<String,ShedCodeIndex>()
     private val manualRegisters=mutableMapOf<String,ShedManualRegister>()
     private val engineScopes=mutableMapOf<String,ShedEngineScope>()
+    private val manualSearchIndexes=mutableMapOf<String,ShedManualSearch>()
+    private var manualQuery=""
     private var resultOffset=0
     private var selected: String?=null
     private var input=""
@@ -110,6 +112,7 @@ class ShedActivity: Activity() {
             diagnosticSources=ShedDiagnosticSources(catalog,vx)
             selected=saved?.getString("car") ?: store.selectedCar();input=saved?.getString("codes").orEmpty()
             sessionId=saved?.getString("session_id")
+            manualQuery=saved?.getString("manual_query").orEmpty()
             home()
         } catch(e: Exception) {
             val body=column();body.addView(text("Diagnostic data couldn't be read. Your Garage and private saved data were not replaced."))
@@ -134,7 +137,7 @@ class ShedActivity: Activity() {
         spinner.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
             override fun onItemSelected(parent: AdapterView<*>?,view: View?,position: Int,id: Long) {
-                if(selected!=cars[position].id) { selected=cars[position].id;store.selectCar(selected!!);input="";sessionId=null;home() }
+                if(selected!=cars[position].id) { selected=cars[position].id;store.selectCar(selected!!);input="";manualQuery="";sessionId=null;home() }
             }
         }
         val c=car()!!;val d=details();val fields=ShedRules.effective(c,d);val match=ShedRules.match(fields)
@@ -182,6 +185,21 @@ class ShedActivity: Activity() {
             else -> "Using ${active.title}. Code descriptions come only from this selected manual pack. No outside definitions or another pack's coverage are substituted. Manual audit remains incomplete."
         },14f,true).apply { tag="active_pack_status" })
         body.addView(button("Manage installed packs / import") { packs() })
+        body.addView(text("Search selected manuals",20f))
+        body.addView(text("Factory-source page matches only—not generated answers or verified exact-part specifications. Check the original page's series, equipment and conditions.",13f,true))
+        body.addView(EditText(this).apply {
+            tag="manual_search_input";setText(manualQuery);hint="Radio harness wiring diagram · spark plug gap…"
+            setTextColor(look.text);setHintTextColor(look.muted);minLines=2
+            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            filters=arrayOf(InputFilter.LengthFilter(180))
+            addTextChangedListener(object:android.text.TextWatcher {
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { manualQuery=s.toString() }
+                override fun afterTextChanged(s:android.text.Editable?) {}
+            })
+        })
+        body.addView(button("Search manuals · pages & original diagrams") { manualSearchResults(0) }.apply { tag="manual_search_go" })
+        if(active==null || active.legacy || engine(active)==null) body.addView(text("Search needs an installed full VT/VX/VY reference library and an explicit engine choice. No other pack or engine is substituted.",13f,true).apply { tag="manual_search_setup" })
         body.addView(text("Codes or pasted report text",16f))
         val entry=EditText(this).apply {
             tag="shed_codes";setText(input);hint="P0101, P0012, DTC 31…";setTextColor(look.text);setHintTextColor(look.muted)
@@ -205,6 +223,56 @@ class ShedActivity: Activity() {
             prompt=AlertDialog.Builder(this).setTitle("Optional diagnostic setup")
                 .setMessage("Your existing Garage car needs a few details before reliable pack matching. Add them privately, or skip and select a manual pack yourself. VIN is optional. Nothing will be shared automatically.")
                 .setNegativeButton("Skip for now",null).setPositiveButton("Review private details") { _,_ -> safely { editDetails() } }.show()
+        }
+    }
+    private fun manualSearchResults(offset:Int) {
+        val active=activePack() ?: error("Select an installed full reference library first.")
+        require(!active.legacy) { "Manual search needs the full model library, not the legacy VX preview." }
+        val selectedEngine=engine(active) ?: error("Choose your engine under Model packs before searching manuals.")
+        val selectedSystem=system(active);val query=manualQuery.trim()
+        ShedManualSearchQuery.groups(query)
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(currentFocus?.windowToken,0)
+        screen="manual_search";val root=root("Manual search") { home() };val body=column()
+        body.addView(text(query,21f))
+        body.addView(text("SOURCE-PAGE MATCHES · not verified answers. Selected manual copies only; no web, model-generated specifications or outside dictionary. Word expansion helps find pages, not establish applicability.",13f,true).apply { tag="manual_search_notice" })
+        body.addView(text("Confirm the exact series, body, transmission, fuel system and fitted equipment on the original page. A wiring-library hit may be a connector/location page. Aftermarket parts need their own manufacturer's instructions; factory bolts are not aftermarket studs.",13f,true))
+        val loading=text("Searching this selected library offline…");body.addView(loading);display(root,body)
+        val token=generation
+        worker.execute {
+            val outcome=runCatching {
+                val index=manualSearchIndexes.getOrPut(active.id) { ShedManualSearchAssets.load(this,active.model) }
+                require(index.accepts(active))
+                index to index.search(query,selectedEngine,selectedSystem)
+            }
+            runOnUiThread {
+                if(token!=generation || isFinishing || isDestroyed) return@runOnUiThread
+                if(activePack()!=active || engine(active)!=selectedEngine || system(active)!=selectedSystem) {
+                    loading.text="Reference selection changed. Return and repeat the search.";return@runOnUiThread
+                }
+                outcome.fold({ (index,hits) ->
+                    loading.text="${hits.size} candidate PDF pages · ${active.title}. Search uses extracted words and labelled wiring-directory metadata, not image OCR. Missing text/diagrams may not be found."
+                    loading.tag="manual_search_count"
+                    if(hits.isEmpty()) body.addView(text("Not established in this selected manual search. Try a shorter component name or review your engine/system. No other engine, model or outside specification is used.").apply { tag="manual_search_empty" })
+                    for(hit in hits.drop(offset).take(10)) {
+                        body.addView(text(hit.title.take(220),17f))
+                        body.addView(text("${hit.group}\n${hit.source}\nPDF page ${hit.page} · "+(if(hit.contents) "contents/index reference" else if(hit.diagramDirectory) "original wiring-library page" else "text match")+" · applicability unconfirmed",12f,true))
+                        body.addView(button("Open original PDF · page ${hit.page}") {
+                            require(activePack()==active && engine(active)==selectedEngine && system(active)==selectedSystem) { "Selection changed. Repeat the search." }
+                            index.requirePage(active,query,selectedEngine,selectedSystem,hit.document,hit.page)
+                            startActivity(Intent(this,ShedModelActivity::class.java).putExtra("car_id",selected)
+                                .putExtra("pack_model",active.model).putExtra("source_pack_id",active.id)
+                                .putExtra("source_engine",selectedEngine).putExtra("source_system",selectedSystem)
+                                .putExtra("source_kind","manual_search").putExtra("source_query",query)
+                                .putExtra("source_document",hit.document).putExtra("source_page",hit.page)
+                                .putExtra("diagnostic_session",currentSession()?.id))
+                        }.apply { tag="search_page_${hit.document}_${hit.page}" })
+                    }
+                    if(hits.isNotEmpty()) body.addView(text("Pages ${offset+1}–${minOf(offset+10,hits.size)} of ${hits.size}"))
+                    body.addView(button("Previous matches") { manualSearchResults(offset-10) }.apply { tag="manual_search_previous";isEnabled=offset>0 })
+                    body.addView(button("Next matches") { manualSearchResults(offset+10) }.apply { tag="manual_search_next";isEnabled=offset+10<hits.size })
+                    body.addView(button("Change search") { home() }.apply { tag="manual_search_edit" })
+                },{ failure -> loading.text="Search unavailable: "+(failure.message ?: "Could not validate this library.")+" No substitute source was searched." })
+            }
         }
     }
     private fun editDetails() {
@@ -639,6 +707,6 @@ class ShedActivity: Activity() {
     }
     @Deprecated("Legacy Android navigation")
     override fun onBackPressed() { safely { when(screen) { "home" -> finish();"viewer" -> if(lastCode.isNotBlank()) procedure(lastCode) else sources();"procedure","code_sources","manual_entries","manual_register","session_edit","bookmarks" -> results();"manual_tables" -> manualRegister(0);else -> home() } } }
-    override fun onSaveInstanceState(outState: Bundle) { outState.putString("car",selected);outState.putString("codes",input);outState.putString("session_id",sessionId);outState.putString("screen",screen);super.onSaveInstanceState(outState) }
+    override fun onSaveInstanceState(outState: Bundle) { outState.putString("car",selected);outState.putString("codes",input);outState.putString("session_id",sessionId);outState.putString("screen",screen);outState.putString("manual_query",manualQuery);super.onSaveInstanceState(outState) }
     override fun onDestroy() { generation++;prompt?.dismiss();pageView?.release();worker.shutdownNow();super.onDestroy() }
 }
